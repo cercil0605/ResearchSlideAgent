@@ -12,6 +12,7 @@ import json
 import math
 import os
 import posixpath
+import re
 import subprocess
 import tempfile
 from copy import deepcopy
@@ -21,7 +22,14 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from lxml import etree as E
 from pptx import Presentation
 
-from .models import ADVISORY_CONTENT_ROLES, RESEARCH_CONTENT_ROLES, PrototypeParagraph, required_content_roles
+from .models import (
+    ADVISORY_CONTENT_ROLES,
+    RESEARCH_CONTENT_ROLES,
+    PrototypeParagraph,
+    TableCell,
+    cell_text,
+    required_content_roles,
+)
 from .rules import authoring_context
 
 NS = {
@@ -158,7 +166,7 @@ def authoring_feedback(template, spec, images=None, *, sources=None):
                 "part": item.part, "prototype_id": item.prototype_id, "has_visual": visual,
                 "composition": item.composition, "paper_section": item.paper_section,
                 "content_evidence": {
-                    role: {slot: ([item.table_spec.columns, *item.table_spec.rows] if slot == "table" else
+                    role: {slot: (item.table_spec.text_rows if slot == "table" else
                                   [p.text or "".join(r.text for r in p.runs) for p in item.replacements[slot]])
                            for slot in slots}
                     for role, slots in item.content_map.items()
@@ -292,14 +300,18 @@ def capacity_catalog(template):
                 width = round(COMPOSITION_TABLE[2] * 914400) if composition == "table_visual" else shape.width
                 weights = source["table"]["column_widths"]
                 slots["table"] = {
-                    "max_columns": 3,
+                    "max_columns": 5,
                     "max_body_rows": max_table_rows(header, body, table_height(composition, top)),
+                    "max_body_rows_by_columns": {
+                        str(n): max_table_rows(header, body, table_height(composition, top), n) for n in range(1, 6)
+                    },
                     "row_lines_at_template_height": max(1, int((body / 12700 - 7.2) // (16 * TABLE_LINE_PITCH))),
                     "full_width_chars_per_line_by_columns": {
                         str(n): [max(0, int(((width * w / sum(ws)) - 182880) / 12700 // 16))
                                  for w in ws]
-                        for n, ws in {1: [1], 2: [9, 16], 3: weights}.items()},
-                    "note": "Each extra wrapped line in a cell makes that row taller and lowers max_body_rows.",
+                        for n, ws in {1: [1], 2: [9, 16], 3: weights, 4: [1] * 4, 5: [1] * 5}.items()},
+                    "note": "4/5-column widths depend on cell text; listed widths assume equal content. "
+                            "Wrapped lines increase row height and lower max_body_rows_by_columns.",
                 }
             result[composition] = slots
         catalog[entry["prototype_id"]] = result
@@ -403,21 +415,31 @@ def replace_text(container, paragraphs):
         for el in list(p):
             if el.tag not in {f"{{{NS['a']}}}pPr", f"{{{NS['a']}}}endParaRPr"}:
                 p.remove(el)
-        selections = [(r.text, r.style_run) for r in value.runs]
+        selections = [(r.text, r.style_run, r.emphasis) for r in value.runs]
         if not selections:
             styles = {_style_signature(r) for r in query(original, "./a:r/a:rPr")}
             if len(styles) > 1:
                 raise ValueError("MIXED_RUN_STYLES: provide runs with template style_run indices")
-            selections = [(value.text, 0)]
-        leading_marker = "".join(text for text, _ in selections).lstrip().startswith(
+            selections = [(value.text, 0, False)]
+        leading_marker = "".join(text for text, _, _ in selections).lstrip().startswith(
             ("・", "•", "●", "▪", "- ", "* "))
         # Model strips run whitespace; a separate '- ' run arrives as '-'. Keep numeric negatives.
         split_marker = len(selections) > 1 and selections[0][0] in {"-", "*"} and not (
-            "".join(text for text, _ in selections[1:]).lstrip()[:1].isdigit())
+            "".join(text for text, _, _ in selections[1:]).lstrip()[:1].isdigit())
         if query(original, "./a:pPr/a:buChar | ./a:pPr/a:buAutoNum") and (leading_marker or split_marker):
             raise ValueError("DUPLICATE_BULLET: supply item text without a leading bullet; the template adds it")
-        for text, style in selections:
-            prototype = _run_style(original, style)
+        for text, style, emphasis in selections:
+            prototype = deepcopy(_run_style(original, style))
+            if emphasis:
+                rpr = prototype.find(f"{{{NS['a']}}}rPr")
+                if rpr is None:
+                    rpr = E.Element(f"{{{NS['a']}}}rPr")
+                    prototype.insert(0, rpr)
+                for fill in query(rpr, "./a:noFill | ./a:solidFill | ./a:gradFill | ./a:blipFill | ./a:pattFill | ./a:grpFill"):
+                    rpr.remove(fill)
+                fill = E.Element(f"{{{NS['a']}}}solidFill")
+                E.SubElement(fill, f"{{{NS['a']}}}schemeClr", val="accent1")
+                rpr.insert(1 if query(rpr, "./a:ln") else 0, fill)
             for i, line in enumerate(text.split("\n")):
                 if i:
                     br = E.Element(f"{{{NS['a']}}}br")
@@ -603,9 +625,35 @@ def check_text_fit(container, width, height, fallback=16, margins=(0, 0, 0, 0), 
     return math.ceil(required * 12700) + top + bottom
 
 
-def max_table_rows(header, body, max_height):
+def table_row_heights(header, body, columns):
+    if columns > 3:
+        # Wide tables use one text line plus the existing cell insets, without shrinking type.
+        return max(header, math.ceil((15 * TABLE_LINE_PITCH + 7.2) * 12700)), math.ceil(
+            (16 * TABLE_LINE_PITCH + 7.2) * 12700)
+    return header, body
+
+
+def max_table_rows(header, body, max_height, columns=3):
     """Body rows that fit when every row keeps the template's minimum height."""
+    header, body = table_row_heights(header, body, columns)
     return max(0, (max_height - header) // body)
+
+
+def table_column_widths(data, frame_width, original):
+    from .engine import units
+
+    count = len(data.columns)
+    if count <= 3:
+        weights = original if count == len(original) else [9, 16] if count == 2 else [1]
+        widths = [int(frame_width * weight / sum(weights)) for weight in weights]
+    else:
+        weights = [max(1, max(units(line) for row in data.text_rows
+                              for line in row[c].split("\n"))) for c in range(count)]
+        minimum = min(frame_width // count, round((2 * 16 + 14.4) * 12700))
+        remaining = frame_width - minimum * count
+        widths = [minimum + int(remaining * weight / sum(weights)) for weight in weights]
+    widths[-1] += frame_width - sum(widths)
+    return widths
 
 
 def clone_table(shape, data, *, max_height):
@@ -614,18 +662,16 @@ def clone_table(shape, data, *, max_height):
     tbl = query(shape, ".//a:tbl")[0]
     original = query(tbl, "./a:tr")
     widths = list(map(int, query(tbl, "./a:tblGrid/a:gridCol/@w")))
-    if len(data.columns) > 3:
-        raise LayoutError("TABLE_COLUMNS: compositions support at most three readable columns")
+    if len(data.columns) > 5:
+        raise LayoutError("TABLE_COLUMNS: compositions support at most five readable columns")
     frame_width = int(query(shape, "./p:xfrm/a:ext/@cx")[0])
-    weights = widths if len(data.columns) == len(widths) else [9, 16] if len(data.columns) == 2 else [1]
-    widths = [int(frame_width * weight / sum(weights)) for weight in weights]
-    widths[-1] += frame_width - sum(widths)
+    widths = table_column_widths(data, frame_width, widths)
     grid = query(tbl, "./a:tblGrid")[0]
     for col in list(grid):
         grid.remove(col)
     for width in widths:
         E.SubElement(grid, f"{{{NS['a']}}}gridCol", w=str(width))
-    header, body = int(original[0].get("h")), int(original[1].get("h"))
+    header, body = table_row_heights(int(original[0].get("h")), int(original[1].get("h")), len(data.columns))
     max_rows = max_table_rows(header, body, max_height)
     if len(data.rows) > max_rows:
         raise LayoutError(
@@ -637,12 +683,24 @@ def clone_table(shape, data, *, max_height):
         # Keep the header, each body row, and the final row with its black bottom rule.
         source = original[0] if index == 0 else original[-1] if index == len(data.rows) else original[min(index, len(original) - 2)]
         row = deepcopy(source)
+        if len(data.columns) > 3:
+            row.set("h", str(header if index == 0 else body))
         cells = query(row, "./a:tc")
+        while len(cells) < len(widths):
+            cell = deepcopy(cells[-1])
+            row.insert(row.index(cells[-1]) + 1, cell)
+            cells.append(cell)
         for cell in cells[len(widths):]:
             row.remove(cell)
-        for c, (cell, text) in enumerate(zip(query(row, "./a:tc"), values)):
+        for c, (cell, value) in enumerate(zip(query(row, "./a:tc"), values)):
+            text = cell_text(value)
             tx = query(cell, "./a:txBody")[0]
-            replace_text(tx, [PrototypeParagraph(text=text)] if text else [])
+            paragraph = PrototypeParagraph(text=value.text, runs=value.runs) if isinstance(value, TableCell) and text else (
+                PrototypeParagraph(text=text) if text else None)
+            replace_text(tx, [paragraph] if paragraph else [])
+            numeric = re.fullmatch(r"[+−-]?\d[\d,]*(?:\.\d+)?(?:[eE][+−-]?\d+)?[%％]?", text)
+            for properties in query(tx, "./a:p/a:pPr"):
+                properties.set("algn", "r" if numeric else "l")
             needed = failures.attempt(check_text_fit, tx, widths[c], max_height,
                                       margins=(91440, 91440, 45720, 45720), name=f"table row {index} column {c}",
                                       pitch=TABLE_LINE_PITCH, gap=LATIN_CJK_GAP)
@@ -973,7 +1031,8 @@ def generate_prototypes(template, spec, output, images=None):
     entries = {e["prototype_id"]: e for e in profile["prototypes"]}
     prs = Presentation(template)
     info = provenance(template, spec)
-    manifest = {**info, "provenance": info, "slides": [], "visual_review": "not_performed"}
+    manifest = {**info, "provenance": info, "slides": [], "visual_review": "not_performed",
+                "missing_author_requests": spec.missing_author_requests()}
     with ZipFile(template) as src:
         parts = {n: src.read(n) for n in src.namelist()
                  if not n.startswith(("ppt/slides/", "ppt/notesSlides/"))}

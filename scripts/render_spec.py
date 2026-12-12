@@ -72,7 +72,8 @@ def main():
     output = args.output / "presentation.pptx"
     manifest = generate(args.template, spec, output)
     output.with_suffix(".spec.json").write_text(spec.model_dump_json(indent=2), encoding="utf-8")
-    result = {"pptx": str(output.resolve()), "quality": manifest["quality"]}
+    result = {"pptx": str(output.resolve()), "quality": manifest["quality"],
+              "missing_author_requests": manifest["missing_author_requests"]}
     if args.render:
         preview = render(output, args.output / "preview")
         write_preview(args.output, spec, preview)

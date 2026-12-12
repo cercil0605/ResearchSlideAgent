@@ -1,5 +1,47 @@
 {
   "$defs": {
+    "AuthorRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "item": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Item",
+          "type": "string"
+        },
+        "slide_ids": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 40,
+          "minItems": 1,
+          "title": "Slide Ids",
+          "type": "array"
+        },
+        "reason": {
+          "maxLength": 500,
+          "minLength": 1,
+          "title": "Reason",
+          "type": "string"
+        },
+        "status": {
+          "default": "missing",
+          "enum": [
+            "missing",
+            "received"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "item",
+        "slide_ids",
+        "reason"
+      ],
+      "title": "AuthorRequest",
+      "type": "object"
+    },
     "Citation": {
       "additionalProperties": false,
       "properties": {
@@ -7,26 +49,57 @@
           "$ref": "#/$defs/SourceRef"
         },
         "author": {
-          "maxLength": 80,
-          "minLength": 1,
-          "title": "Author",
-          "type": "string"
+          "anyOf": [
+            {
+              "maxLength": 80,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Author"
         },
         "year": {
-          "maximum": 2200,
-          "minimum": 1800,
-          "title": "Year",
-          "type": "integer"
+          "anyOf": [
+            {
+              "maximum": 2200,
+              "minimum": 1800,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Year"
         },
         "target_id": {
           "title": "Target Id",
           "type": "string"
+        },
+        "attribution": {
+          "anyOf": [
+            {
+              "enum": [
+                "筆者撮影",
+                "筆者作成",
+                "筆者提供"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Attribution"
         }
       },
       "required": [
         "source",
-        "author",
-        "year",
         "target_id"
       ],
       "title": "Citation",
@@ -299,6 +372,11 @@
           "minimum": 0,
           "title": "Style Run",
           "type": "integer"
+        },
+        "emphasis": {
+          "default": false,
+          "title": "Emphasis",
+          "type": "boolean"
         }
       },
       "required": [
@@ -522,7 +600,14 @@
       "properties": {
         "columns": {
           "items": {
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "$ref": "#/$defs/TableCell"
+              }
+            ]
           },
           "maxItems": 6,
           "minItems": 1,
@@ -532,7 +617,14 @@
         "rows": {
           "items": {
             "items": {
-              "type": "string"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "$ref": "#/$defs/TableCell"
+                }
+              ]
             },
             "type": "array"
           },
@@ -547,6 +639,27 @@
         "rows"
       ],
       "title": "Table",
+      "type": "object"
+    },
+    "TableCell": {
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "default": "",
+          "maxLength": 180,
+          "title": "Text",
+          "type": "string"
+        },
+        "runs": {
+          "items": {
+            "$ref": "#/$defs/PrototypeRun"
+          },
+          "maxItems": 40,
+          "title": "Runs",
+          "type": "array"
+        }
+      },
+      "title": "TableCell",
       "type": "object"
     }
   },
@@ -591,6 +704,14 @@
       "maxItems": 40,
       "minItems": 1,
       "title": "Slides",
+      "type": "array"
+    },
+    "author_requests": {
+      "items": {
+        "$ref": "#/$defs/AuthorRequest"
+      },
+      "maxItems": 100,
+      "title": "Author Requests",
       "type": "array"
     }
   },

@@ -5,7 +5,7 @@
 ```mermaid
 flowchart LR
     subgraph OK[確認済み]
-        A[自動テスト<br/>pytest 363件]
+        A[自動テスト<br/>pytest 384件]
         B[PowerPoint形式の検証<br/>Microsoft公式SDK]
         C[Codex CLIで<br/>論文1本を完走]
     end
@@ -32,7 +32,7 @@ flowchart LR
 テストが確かめていることの主なもの：
 
 - 見本ページの複製、書式の保持、はみ出したときの拒否、40枚の生成、元ファイルを壊さないこと
-- 表（1〜3列）の書式。色・罫線・文字サイズなどを変えた出力を検査が拒否すること
+- 表（1〜5列）の書式。色・罫線・文字サイズなどを変えた出力を検査が拒否すること
 - 持ち主・期限・版番号の競合・ジョブ管理・入力検査・ブラウザ認証と CSRF
 - 実際の HTTP 経由の MCP で、完成後に PPTX を取得できること
 - local：許可フォルダ外・シンボリックリンク・`..`・相対パスの拒否。`rsa local` を実際に起動して完成まで進むこと
@@ -148,6 +148,22 @@ flowchart LR
 
 これは型・文字列・生成形式の回帰検査です。実論文を使った反復生成、教授役によるyes/no評価、オーナーの確認、PowerPoint実機の表示は未確認です。
 語の一致が研究の主張を正しく保持したことや、考察の深さを保証するものではありません。
+
+## 素材確認・5列表・強調（2026-12-12）
+
+段階1のブランチを基点に、合成の試験用データで確認しました。教授OK版PPTXと評価用の正解リストは参照していません。
+
+| 確認 | 結果・範囲 |
+|---|---|
+| `uv sync --frozen`、`ruff check src tests scripts/render_spec.py`、`pytest -q` | Python 3.12 Docker、`RSA_ENV=development`で384件合格、skipなし（42.08秒）。Starlette依存の非推奨警告1件 |
+| `tests/test_stage2_authoring.py` | 確認リストの対象ID・並替後のページ番号、入手済み除外、リストだけのpatch、MCPのregister_local_fileから自作写真を保存・生成して未入手一覧を返すこと、PDF切り抜きを自作とする指定の拒否 |
+| 同上の強調検査 | 本文・表セルのaccent1、1・3・4ランの指定と3ラン超の指摘、保存が止まらないこと、表セルの文字数上限と任意の色の拒否 |
+| `tests/test_fit_capacity.py` | 4列×5行・5列×3行を1枚の編集可能な表で生成。列幅の文字量への追従、左右揃え、文字サイズ、最下段罫線、列数別の行数上限と超過、折り返しのはみ出し、セルを行の拡張情報より前へ並べるOpen XMLの順序 |
+| 合成例の生成・画像化 | `scripts/render_spec.py examples/stage2-authoring.slidespec.json --output artifacts/stage2-check --render`が成功。表2枚と本文強調1枚の全3ページをLibreOffice画像で目視し、表の重なり・欠けがなく、左右揃えと青のテーマ強調を確認 |
+| Microsoft Open XML SDK | .NET 8コンテナで`artifacts/stage2-check/presentation.pptx`を検査し、エラー0件 |
+
+試験用PPTX・PDF・各ページPNG・一覧画像は`artifacts/stage2-check/`に生成しました。正本と対応表は変更していません。
+PowerPoint実機、実論文からの反復生成、実際のクライアントによる質問の回数と回答なしでの進行、教授役・オーナーの評価は未確認です。
 
 ## LLM に渡す量（2026-11-20）
 

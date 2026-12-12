@@ -121,6 +121,7 @@ flowchart TD
 | `SELF_CITATION_REVIEW` | own_researchで、元論文を引用する画像向けcitationがある |
 | `SUMMARY_KEY_VISUAL_MISSING` | 研究のまとめに画像・説明図のどちらもない |
 | `PLAN_RESULT_REVIEW` | planの結果節、または概要・まとめのresult本文に数値がある。目標値と実測値を人が区別する |
+| `EMPHASIS_OVERUSE` | 本文と表セルを合わせ、emphasis=trueのランが1ページ3か所を超えた |
 
 図のない通常ページは、それだけでは指摘しません。研究のまとめには上記の専用指摘があります（`prototypes.py`の`authoring_feedback()`→`content_feedback.py`の`content_warnings()`）。
 
@@ -137,6 +138,13 @@ PDF から切り抜いた図（`crop_pdf_region`）の図題には、論文の�
 
 ほかに、見出し枠に見本の文字が残っているページ（`inherited_headings`）と、研究発表で各ページに必要な役割のうち足りないもの（`missing_page_roles`）も返します。
 `patch_slides`でも、軸・想定外の結果・具体例・刺激に関する節をまたぐ指摘は、変更していないページを含めて返します。
+
+未入手の素材や著者の確認事項は、設計書の`author_requests`へ保存できます。対象は現在あるslide_idで、item・reasonとstatusを持ちます。
+生成完了時の`output.missing_author_requests`と生成報告には、missingの項目だけが対象ページ番号付きで返ります。確認リストだけのpatchも可能です。
+これは外部へ自動で依頼を送る機能ではなく、未入手でも生成を止めません。質問・素材依頼の文面は配布ルールにあります。
+
+利用者の自作写真・画面にはcitationの`attribution`を使えます。author/yearとの併記は拒否し、登録画像自身への出典であることとPDF切り抜きでないことを保存時に検査します。
+自作かどうかをサーバーが推定することはありません。通常の文献は従来どおり著者・年が必要です。
 
 `pages[].fit_problems` は文字枠の必要行数と入る行数、表の行数上限や必要高さ、図の配置の問題を返します。登録済みの原図を使うページも検査します（`store.py` の `save_spec()` → `prototypes.py` の `authoring_feedback()` / `build_slide()`）。はみ出しがあっても保存はできます。必要な事実を残したまま文や配置を見直し、指摘を解消してから生成します。この検査は実際の描画や内容の評価ではありません。
 

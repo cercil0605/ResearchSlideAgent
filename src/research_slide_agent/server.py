@@ -25,7 +25,7 @@ from .auth import current_owner
 from .engine import inspect_pptx
 from .files import MAX_FILE, extract
 from .llm_view import template_info  # compact catalog; generation reads the full profile
-from .models import Model, SlideSpec
+from .models import AuthorRequest, Model, SlideSpec
 from .paper import find_figure
 from .paper import read_paper as paper_text
 from .pdf_assets import PdfRegion, render_page
@@ -268,15 +268,16 @@ def make_mcp(store, settings, auth):
     @tool(mcp, annotations=write, meta=meta)
     def patch_slides(
         presentation_id: str, expected_version: int, slides: list[dict] | None = None,
-        remove_slide_ids: list[str] | None = None, detail: bool = False, *, ctx: Context
+        remove_slide_ids: list[str] | None = None, detail: bool = False,
+        author_requests: list[AuthorRequest] | None = None, *, ctx: Context
     ) -> dict[str, Any]:
         """Change only some slides of the saved spec in one call: slides replaces a slide with the same
         slide_id or inserts a new one; its slide_order is the final position. remove_slide_ids deletes.
         Order is renumbered from 1. Feedback covers changed slides and cross-page content warnings.
-        Creates a new immutable version.
+        author_requests replaces the checklist; an empty list clears it. Creates a new immutable version.
         """
         spec, changed = merge_slides(store.project(owner_of(ctx), presentation_id)["spec"], slides or [],
-                                     remove_slide_ids or [], expected_version)
+                                     remove_slide_ids or [], expected_version, author_requests=author_requests)
         result = store.save_spec(owner_of(ctx), presentation_id, spec, expected_version)
         return {**result, "authoring_feedback": compact_feedback(result["authoring_feedback"], changed, detail)}
 
@@ -293,6 +294,7 @@ def make_mcp(store, settings, auth):
         ) -> dict[str, Any]:
             """Register a PDF/PPTX/image/CSV/XLSX from this computer by absolute path, once per source.
             Only files under get_file_transfer_info.allowed_input_dirs. Optional author/year must match the paper.
+            For your own photos/screenshots, use a citation attribution such as 筆者撮影 instead of author/year.
             Use render_pdf_page/crop_pdf_region for figures instead of registering screenshots.
             """
             store.project(owner_of(ctx), presentation_id)
@@ -452,7 +454,8 @@ def make_mcp(store, settings, auth):
     @tool(mcp, annotations=read, meta=meta)
     def get_job(job_id: str, *, ctx: Context) -> dict[str, Any]:
         """Get job state, attempts and errors. output is an object or null; failed layout jobs include
-        output.problems with page/slot details and output.guidance. completed includes PowerPoint download_url.
+        output.problems with page/slot details and output.guidance. completed includes PowerPoint download_url
+        and output.missing_author_requests (unreceived items with slide IDs, current page numbers and reasons).
         """
         return links(job_id, ctx=ctx)["job"]
 

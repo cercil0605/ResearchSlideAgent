@@ -23,7 +23,7 @@ AI エージェントが呼ぶ「入口（ツール）」と、返ってくる�
 | | `render_pdf_page` | ページ、解像度 | ページの画像 | 範囲を自分で決めるときだけ使う |
 | | `crop_pdf_region` | 図番号（`figure="Fig. 3"`）、または ページと範囲 | 切り抜いた図の画像と `source_id`（図番号も記録） | 図を設計書に使う |
 | 設計書 | `save_slide_spec` | 設計書、今の版番号 | 新しい版番号、**確認が必要なページだけの改善・はみ出しの指摘**（`detail=true` で全ページ）、自動で付けた図番号 | 指摘を読んで直す。切り抜いた図の図題には図番号が要る |
-| | `patch_slides` | 変えたページだけ（差し替え・追加。`slide_order` は最終的な位置）、消すページの ID | 新しい版番号、変えたページと節をまたぐ内容の指摘 | 2回目からの修正はこれで送る。全体を送り直さない |
+| | `patch_slides` | 変えたページ、消すページのID、またはauthor_requestsの配列全体 | 新しい版番号、変えたページと節をまたぐ内容の指摘 | ページのslide_orderは最終位置。確認リストの省略は保持、空配列は消去 |
 | 生成 | `enqueue_generation` | ID、`wait`（既定 true） | 完成まで待って、PPTX の場所と**全ページの一覧画像**（6枚ずつ）。失敗なら `output.problems` と理由。待ち時間（生成120秒・画像化180秒）を超えたら途中の状態 | 一覧を見て、判断できないページだけ個別に見る |
 | | `get_job` | ジョブ ID | 状態、完成なら PPTX の場所 | `failed` なら理由を読んで直す |
 | | `retry_job` | ジョブ ID | ジョブ | 一時的な失敗のときだけ（最大3回） |
@@ -53,7 +53,9 @@ flowchart LR
 - 失敗の理由は `TEXT_OVERFLOW` のような大文字のコードで返ります。一覧は [09](09-troubleshoot.md)。
 - `completed` は「**形の検査に通った**」という意味です。内容が正しい、見た目が良い、という意味ではありません。
 
-`get_template_info.slot_capacity[見本ID][配置][枠名]` は、枠の幅・高さ（インチ）、文字サイズ、全角の1行字数、1段落の行数、追加の段落が使う間隔（pt）の目安です。表の `max_body_rows` は見本の最小行高で入る本文行数で、セルが折り返すと減ります。現行の `results_table/canonical` は本文4行までです。
+`get_template_info.slot_capacity[見本ID][配置][枠名]` は、枠の幅・高さ（インチ）、文字サイズ、全角の1行字数、1段落の行数、追加の段落が使う間隔（pt）の目安です。
+表の`max_columns`は5、`max_body_rows`は従来の最小行高での上限（results_table/canonicalは4行）、`max_body_rows_by_columns`は列数別の上限です。
+`full_width_chars_per_line_by_columns`の4・5列は均等な文字量での目安です。実際の幅は各列の見出し・最長セルの文字量で変わり、折り返すと入る行数も減ります。
 
 保存時の `authoring_feedback.pages[].fit_problems` と生成失敗時の `get_job.output.problems` を読んで修正します。後者は各項目に `page` と `slide_id` も付きます。詳しい量の読み方は [09](09-troubleshoot.md)。
 
@@ -65,6 +67,12 @@ SlideSpec 1.3には、省略可能なメタデータ `thesis`・`thesis_terms`�
 planでは結果・考察の節と概要・まとめのresult役割を必須にしません。get_template_infoの`required_content_roles_by_stage.plan`がplanの必須を、
 `required_content_roles`がcompleted・preliminaryの必須を、`advisory_content_roles`が推奨を返します。新しい内容指摘は保存を止めず、
 `code`・`slide_id`・`slot`・`evidence`・`fix_example`・`deterministic`を持ちます。判定範囲は[06](06-content.md)を参照してください。
+
+`author_requests`はitem・slide_ids・reason・status（missing既定／received）の配列です。生成ジョブの`output.missing_author_requests`と
+`get_generation_report`は、missingの項目だけに、その版のページ番号を付けて返します。初期値は空配列で、未入手でも保存・生成できます。
+自作の登録画像のcitationは`attribution`（筆者撮影／筆者作成／筆者提供）を指定し、author/yearを省略できます。元PDFの切り抜きには指定できません。
+本文ランの`emphasis=true`はテーマのaccent1を使います。表セルは従来の文字列と、textまたはrunsを持つオブジェクトを受け付けます。
+本文と表を合わせて3ランを超える指定は`EMPHASIS_OVERUSE`の指摘になります。フィールドの型と上限は`schemas/slidespec.json`にあります。
 
 ## なぜこうしたか
 

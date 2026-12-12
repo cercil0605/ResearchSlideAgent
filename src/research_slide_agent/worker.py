@@ -60,6 +60,8 @@ def process_one(store, settings):
                 "pptx": str(pptx.relative_to(store.root)),
                 "directory": str(path.relative_to(store.root)), "slide_count": len(structure),
             }
+            if payload["kind"] == "generate":
+                output["missing_author_requests"] = spec.missing_author_requests()
             store.finish(job["id"], job["lease_token"], "completed", output=output)
     except (LayoutError, StateError, ValueError) as exc:
         code = "LAYOUT_REQUIRES_USER_CHANGE" if isinstance(exc, LayoutError) else "INVALID_JOB_STATE"

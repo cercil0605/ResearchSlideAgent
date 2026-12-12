@@ -161,6 +161,13 @@ class Store:
                         raise StateError("Citation/source must refer to this project's uploaded files")
                 for citation in slide.citations:
                     src = sources[citation.source.source_id]
+                    if citation.attribution:
+                        if src["kind"] not in {"png", "jpg", "jpeg"} or src["origin"]:
+                            raise StateError("Self attribution requires an uploaded user image, not a PDF crop")
+                        if not any(image.id == citation.target_id and image.source_id == citation.source.source_id
+                                   for image in slide.image_references):
+                            raise StateError("Self attribution must target its uploaded image")
+                        continue
                     if src["author"] != citation.author or src["year"] != citation.year:
                         raise StateError("SOURCE_METADATA_MISMATCH: use set_source_metadata with verified author/year")
                 for image in slide.image_references:

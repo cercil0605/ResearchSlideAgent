@@ -174,3 +174,66 @@ def test_every_failing_diagram_node_is_reported(tmp_path):
     with pytest.raises(LayoutError) as error:
         generate(TEMPLATE, spec, tmp_path / "nodes.pptx")
     assert {"a", "b"} <= {p["target"] for p in error.value.problems}
+
+
+@pytest.mark.parametrize("columns,rows", [(4, 5), (5, 3)])
+def test_wide_tables_fit_as_one_editable_table(tmp_path, columns, rows):
+    from pptx import Presentation
+    from pptx.enum.text import PP_ALIGN
+
+    spec = spec_with({"prototype_id": "results_table", "replacements": {"表の結果要点": [{"text": "条件間の比較"}]},
+                      "table_spec": {"columns": ["対象", *[f"条件{i}" for i in range(1, columns)]],
+                                     "rows": [[f"試料{r}", *[f"{r + c}.2" for c in range(1, columns)]]
+                                              for r in range(rows)]},
+                      "diagram_spec": None, "image_references": [], "citations": [], "source_references": []})
+    output = tmp_path / "wide.pptx"
+    generate(TEMPLATE, spec, output)
+    assert not authoring_feedback(TEMPLATE, spec)["pages"][0]["fit_problems"]
+    shape = next(s for s in Presentation(output).slides[0].shapes if s.has_table)
+    table = shape.table
+    assert len(table.columns) == columns and len(table.rows) == rows + 1
+    assert shape.top + shape.height <= round(4.38 * 914400)
+    assert sum(c.width for c in table.columns) == shape.width
+    for r, row in enumerate(table.rows):
+        for c, cell in enumerate(row.cells):
+            paragraph = cell.text_frame.paragraphs[0]
+            assert paragraph.alignment == (PP_ALIGN.RIGHT if r and c else PP_ALIGN.LEFT)
+            assert paragraph.runs[0].font.size.pt == (16 if r else 15)
+    assert table.cell(rows, columns - 1)._tc.xpath("./a:tcPr/a:lnB/a:solidFill/a:schemeClr/@val") == ["tx1"]
+    for row in table._tbl.tr_lst:
+        tags = [etree.QName(child).localname for child in row]
+        assert tags[:columns] == ["tc"] * columns
+        assert "tc" not in tags[columns:]  # Row extensions must follow every cell (Open XML order).
+
+
+@pytest.mark.parametrize("columns", [4, 5])
+def test_wide_table_row_limit_and_catalog_use_same_minimum(columns, tmp_path):
+    catalog = template_info(TEMPLATE)["slot_capacity"]["results_table"]["canonical"]["table"]
+    assert catalog["max_columns"] == 5
+    assert str(columns) in catalog["full_width_chars_per_line_by_columns"]
+    limit = catalog["max_body_rows_by_columns"][str(columns)]
+    assert limit >= 5
+    spec = spec_with({"prototype_id": "results_table", "replacements": {"表の結果要点": [{"text": "比較"}]},
+                      "table_spec": {"columns": ["値"] * columns, "rows": [["1"] * columns] * limit},
+                      "diagram_spec": None, "image_references": [], "citations": [], "source_references": []})
+    generate(TEMPLATE, spec, tmp_path / "fits.pptx")
+    spec.slides[0].table_spec.rows.append(["1"] * columns)
+    with pytest.raises(LayoutError, match=f"at most {limit} fit"):
+        generate(TEMPLATE, spec, tmp_path / "too-many.pptx")
+
+
+def test_wide_table_widths_follow_content_and_wrapped_overflow_is_reported(tmp_path):
+    from pptx import Presentation
+
+    spec = spec_with({"prototype_id": "results_table", "replacements": {"表の結果要点": [{"text": "比較"}]},
+                      "table_spec": {"columns": ["対象の説明", "甲", "乙", "差"],
+                                     "rows": [["測定条件を比較", "1", "2", "3"]]},
+                      "diagram_spec": None, "image_references": [], "citations": [], "source_references": []})
+    generate(TEMPLATE, spec, tmp_path / "width.pptx")
+    table = next(s.table for s in Presentation(tmp_path / "width.pptx").slides[0].shapes if s.has_table)
+    assert table.columns[0].width > table.columns[1].width
+    spec.slides[0].table_spec.rows = [["長い説明" * 45] * 4]
+    page = authoring_feedback(TEMPLATE, spec)["pages"][0]
+    assert page["fit_problems"]
+    with pytest.raises(LayoutError, match="OVERFLOW"):
+        generate(TEMPLATE, spec, tmp_path / "overflow.pptx")

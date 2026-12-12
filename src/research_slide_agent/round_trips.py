@@ -86,7 +86,8 @@ def compact_feedback(feedback: dict, changed: set[str] | None = None, detail: bo
             if not detail else None}
 
 
-def merge_slides(current: dict | None, slides: list[dict], remove_ids: list[str], expected_version: int):
+def merge_slides(current: dict | None, slides: list[dict], remove_ids: list[str], expected_version: int,
+                 *, author_requests=None):
     """Apply slide replacements, insertions and removals to the saved spec.
 
     A patched slide's slide_order is its final position (moved or inserted there); the unchanged slides
@@ -97,8 +98,8 @@ def merge_slides(current: dict | None, slides: list[dict], remove_ids: list[str]
 
     if not current:
         raise StateError("SPEC_REQUIRED: save the whole spec once with save_slide_spec")
-    if not slides and not remove_ids:
-        raise StateError("PATCH_EMPTY: give slides or remove_slide_ids")
+    if not slides and not remove_ids and author_requests is None:
+        raise StateError("PATCH_EMPTY: give slides, remove_slide_ids or author_requests")
     patched = [Slide.model_validate(slide).model_dump() for slide in slides]
     ids = [s["slide_id"] for s in patched]
     if len(ids) != len(set(ids)) or set(ids) & set(remove_ids):
@@ -121,7 +122,10 @@ def merge_slides(current: dict | None, slides: list[dict], remove_ids: list[str]
     unchanged = iter(keep)
     merged = [{**(positions[n] if n in positions else next(unchanged)), "slide_order": n}
               for n in range(1, total + 1)]
-    spec = SlideSpec.model_validate({**current, "spec_version": expected_version + 1, "slides": merged})
+    raw = {**current, "spec_version": expected_version + 1, "slides": merged}
+    if author_requests is not None:
+        raw["author_requests"] = author_requests
+    spec = SlideSpec.model_validate(raw)
     return spec, set(ids)
 
 

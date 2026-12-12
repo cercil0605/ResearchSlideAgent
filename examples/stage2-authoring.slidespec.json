@@ -1,0 +1,60 @@
+{
+  "schema_version": "1.3",
+  "presentation_id": "stage2-synthetic",
+  "purpose_mode": "general",
+  "spec_version": 1,
+  "presentation_metadata": {
+    "title": "5列表と強調の合成試験",
+    "audience": "書式確認者",
+    "purpose": "表と強調の動作確認。実際の研究結果ではない",
+    "duration_minutes": 3
+  },
+  "author_requests": [
+    {"item": "測定の元データ", "slide_ids": ["wide-four", "wide-five"], "reason": "実際の数値へ置き換えるため"},
+    {"item": "装置の写真", "slide_ids": ["text-emphasis"], "reason": "構造を説明するため", "status": "received"}
+  ],
+  "slides": [
+    {
+      "slide_id": "wide-four", "slide_order": 1, "section": "results", "prototype_id": "results_table",
+      "title": "合成試験：4列と5行",
+      "replacements": {"表の結果要点": [{"runs": [
+        {"text": "条件間の差", "emphasis": true}, {"text": "を同じ表で比較（合成値）"}
+      ]}]},
+      "table_spec": {
+        "columns": ["対象", "基準", "測定", "差"],
+        "rows": [
+          ["試料甲", "10.0", {"runs": [{"text": "10.3", "emphasis": true}]}, "+0.3"],
+          ["試料乙", "11.0", "10.6", {"runs": [{"text": "-0.4", "emphasis": true}]}],
+          ["試料丙", "12.0", "12.1", "+0.1"],
+          ["試料丁", "13.0", "13.2", "+0.2"],
+          ["試料戊", "14.0", "13.9", "-0.1"]
+        ]
+      }
+    },
+    {
+      "slide_id": "wide-five", "slide_order": 2, "section": "results", "prototype_id": "results_table",
+      "title": "合成試験：5列と3行",
+      "replacements": {"表の結果要点": [{"text": "条件ごとの値と差を比較（合成値）"}]},
+      "table_spec": {
+        "columns": ["対象", "条件甲", "条件乙", "平均", "差"],
+        "rows": [
+          ["試料甲", "10.0", "10.4", "10.2", "+0.4"],
+          ["試料乙", "11.0", "10.8", "10.9", {"runs": [{"text": "-0.2", "emphasis": true}]}],
+          ["試料丙", "12.0", "12.6", "12.3", "+0.6"]
+        ]
+      }
+    },
+    {
+      "slide_id": "text-emphasis", "slide_order": 3, "section": "background", "prototype_id": "background",
+      "title": "合成試験：本文の語を強調",
+      "replacements": {
+        "小見出し：社会的な問題・ニーズ": [{"text": "測定の条件"}],
+        "背景の箇条書き": [{"runs": [
+          {"text": "対象と条件" , "emphasis": true}, {"text": "を併記して測定値を比較"}
+        ]}],
+        "小見出し：研究分野の動向": [{"text": "確認事項"}],
+        "動向の箇条書き": [{"text": "値は書式確認用の合成データ"}]
+      }
+    }
+  ]
+}

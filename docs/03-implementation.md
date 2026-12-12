@@ -82,6 +82,15 @@ local は `cli.py` の `run_local()` が、入口と worker を1つのプロセ�
 PDF本文は`paper.py`の`inventory()`から取得し、読めない場合は刺激の有無を推測しません。
 `store.py`の`save_spec()`は`primary_source_id`がこの作業場所のPDFであることと、引用を省いた自己研究画像の切り抜き元を検査します。
 
+素材の確認リストは`models.py`の`AuthorRequest`です。`SlideSpec.missing_author_requests()`が未入手だけを選び、その版のページ番号を付けます。
+`worker.py`の`process_one()`が生成完了のoutputへ、`prototypes.py`の`generate_prototypes()`が生成報告へ同じ一覧を入れます。
+`round_trips.py`の`merge_slides()`は確認リストだけの差し替えも受け付けます。
+`store.py`の自作画像のattribution検査は、引用先が登録画像自身で、PDF切り抜きでないことを確かめます。
+
+表の4・5列は`prototypes.py`の`table_column_widths()`で文字量を基に幅を配分し、`table_row_heights()`と`max_table_rows()`で最小行高と行数を計算します。
+`clone_table()`が必要なセルを複製し、文字列は左、数値だけのセルは右へ揃えます。`replace_text()`はemphasis付きのランだけにthemeのaccent1を付けます。
+`content_feedback.py`が本文・表の強調ランを数え、3ラン超を指摘します。
+
 ## なぜこうしたか
 
 - local と remote で中身（保存・生成・検査）を共通にし、違いを「入口と出口」だけにしています。片方だけ直して食い違うのを防ぐためです。

@@ -34,14 +34,14 @@ flowchart TD
 | `SOURCE_ALREADY_REFERENCED` | 使用中の資料の著者・年は変えられない | 正しい資料を登録し直して設計書を直す |
 | `FIGURE_NUMBER_REQUIRED` | 切り抜いた図の図題・切り抜きの記録（`figure=` で切った図）・引用の locator のどれにも図番号がない。または番号を足すと図題が200字を超える | `crop_pdf_region(figure=…)` で切り直すか、図題か locator に `Fig. 3`・`Table 2` などを書く。長い図題は短くする |
 | `SPEC_REQUIRED` | 保存済みの設計書がないのに `patch_slides` を呼んだ | 最初の1回は `save_slide_spec` で全体を保存する |
-| `PATCH_EMPTY` | `patch_slides` に変更も削除もない | `slides` か `remove_slide_ids` を渡す |
+| `PATCH_EMPTY` | `patch_slides` に変更も削除も確認リストもない | `slides`、`remove_slide_ids`、`author_requests`のいずれかを渡す |
 | `PATCH_DUPLICATE_SLIDE_ID` | 同じ `slide_id` を2回送った、または同じページを差し替えと削除の両方に入れた | 1ページは1回だけ、どちらか一方に入れる |
 | `SLIDE_NOT_FOUND` | 消そうとした `slide_id` が保存済みの設計書にない | `get_project` で今の設計書の `slide_id` を確かめる |
 | `TEMPLATE_CHANGED_RESAVE_REQUIRED` | 正本が更新された | 設計書を保存し直す |
 | **生成** | | |
 | `LAYOUT_REQUIRES_USER_CHANGE` | 収まらないなど、配置の問題 | `output.problems` の全ページ・枠の指摘を直して保存し直す。`output.guidance` は短い説明 |
 | `TEXT_OVERFLOW` / `TABLE_OVERFLOW` | 文字・表が枠に入らない | 文を短くする、ページを分ける、配置を変える |
-| `TABLE_COLUMNS` | 表が4列以上 | 3列以下にする |
+| `TABLE_COLUMNS` | 表が6列以上 | 5列以下にする |
 | `DIAGRAM_LABEL_OVERLAP` | 矢印のラベル同士が候補位置でも重なる | 条件を箱の中へ移すか、意味の区切りで図を分ける |
 | `USER_JOB_LIMIT` | 自分のジョブがまだ動いている | 終わるまで待つ |
 | `RETRY_LIMIT_OR_NOT_FAILED` | 3回試した、または失敗していない | 設計書を直して新しく生成 |
@@ -61,7 +61,7 @@ flowchart TD
 
 保存を止めない内容指摘（`THESIS_THREAD_REVIEW`、`UNEXPECTED_RESULT_DROPPED`、`METHOD_EXAMPLE_MISSING`、
 `STIMULUS_MISSING`、`COVER_NAME_ORDER`、`AFFILIATION_ABBREVIATED`、`CITATION_FORMAT`、
-`SELF_CITATION_REVIEW`、`SUMMARY_KEY_VISUAL_MISSING`、`PLAN_RESULT_REVIEW`）の意味は[06](06-content.md)にあります。
+`SELF_CITATION_REVIEW`、`SUMMARY_KEY_VISUAL_MISSING`、`PLAN_RESULT_REVIEW`、`EMPHASIS_OVERUSE`）の意味は[06](06-content.md)にあります。
 `slide_id`と`slot`で場所を確認し、`evidence`と`fix_example`を見て本文・対応付けを直してください。
 `deterministic=false`は見直す候補です。元論文を確認し、指摘を消すためだけに事実を追加しないでください。
 

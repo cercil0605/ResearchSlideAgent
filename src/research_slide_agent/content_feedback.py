@@ -7,6 +7,7 @@ import re
 from pathlib import Path
 
 from .files import InputError
+from .models import TableCell
 from .paper import inventory
 
 _YEAR_CITATION = re.compile(
@@ -30,7 +31,7 @@ def _body(slide, entries):
     slots = {s["name"] for s in entry["slots"] if s["kind"] == "content"} - excluded
     body = {slot: _text(paragraphs) for slot, paragraphs in slide.replacements.items() if slot in slots}
     if slide.table_spec:
-        body["table"] = "\n".join(" ".join(row) for row in [slide.table_spec.columns, *slide.table_spec.rows])
+        body["table"] = "\n".join(" ".join(row) for row in slide.table_spec.text_rows)
     return body
 
 
@@ -62,6 +63,17 @@ def content_warnings(spec, entries, sources):
     main = [s for s in ordered if s.part == "main"]
 
     for slide in ordered:
+        emphasis = [(slot, run.text) for slot, paragraphs in slide.replacements.items()
+                    for paragraph in paragraphs for run in paragraph.runs if run.emphasis]
+        if slide.table_spec:
+            emphasis.extend((f"table[{r}][{c}]", run.text)
+                            for r, row in enumerate([slide.table_spec.columns, *slide.table_spec.rows])
+                            for c, cell in enumerate(row) if isinstance(cell, TableCell)
+                            for run in cell.runs if run.emphasis)
+        if len(emphasis) > 3:
+            warnings.append(_warning("EMPHASIS_OVERUSE", slide, "emphasis", " / ".join(text for _, text in emphasis),
+                                     "結論の語と表の注目値に絞り、emphasis=trueのランを1ページ3か所以内にする。",
+                                     deterministic=True))
         for slot, text in bodies[slide.slide_id].items():
             for match in _YEAR_CITATION.finditer(text):
                 year = re.search(r"\d{4}", match.group()).group()

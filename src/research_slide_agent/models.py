@@ -44,12 +44,24 @@ class SourceRef(Model):
 
 class Citation(Model):
     source: SourceRef
-    author: str = Field(min_length=1, max_length=80)
-    year: int = Field(ge=1800, le=2200)
+    author: str | None = Field(default=None, min_length=1, max_length=80)
+    year: int | None = Field(default=None, ge=1800, le=2200)
     target_id: str
+    attribution: Literal["筆者撮影", "筆者作成", "筆者提供"] | None = None
+
+    @model_validator(mode="after")
+    def check_attribution(self):
+        if self.attribution:
+            if self.author is not None or self.year is not None:
+                raise ValueError("Self attribution uses attribution instead of author/year")
+        elif self.author is None or self.year is None:
+            raise ValueError("Citations require verified author/year or self attribution")
+        return self
 
     @property
     def label(self) -> str:
+        if self.attribution:
+            return f" [{self.attribution}]"
         return f" [{self.author} '{self.year % 100:02d}]"
 
 
@@ -82,19 +94,6 @@ class Diagram(Model):
         return self
 
 
-class Table(Model):
-    columns: list[str] = Field(min_length=1, max_length=6)
-    rows: list[list[str]] = Field(min_length=1, max_length=12)
-
-    @model_validator(mode="after")
-    def check_width(self):
-        if any(len(row) != len(self.columns) for row in self.rows):
-            raise ValueError("Table row width does not match columns")
-        if any(len(cell) > 180 for row in [self.columns, *self.rows] for cell in row):
-            raise ValueError("Table cell too long; split the table")
-        return self
-
-
 class ImageRef(Model):
     id: str
     source_id: str
@@ -104,6 +103,7 @@ class ImageRef(Model):
 class PrototypeRun(Model):
     text: str = Field(min_length=1, max_length=1800)
     style_run: int = Field(default=0, ge=0)
+    emphasis: bool = False
 
 
 class PrototypeParagraph(Model):
@@ -118,6 +118,40 @@ class PrototypeParagraph(Model):
         if bool(self.text) == bool(self.runs):
             raise ValueError("Specify either text or runs; use an empty paragraph list to clear a slot")
         return self
+
+
+class TableCell(Model):
+    text: str = Field(default="", max_length=180)
+    runs: list[PrototypeRun] = Field(default_factory=list, max_length=40)
+
+    @model_validator(mode="after")
+    def check_text(self):
+        if self.text and self.runs:
+            raise ValueError("Table cells specify either text or runs")
+        if len(cell_text(self)) > 180:
+            raise ValueError("Table cell too long; split the table")
+        return self
+
+
+def cell_text(cell):
+    return cell if isinstance(cell, str) else cell.text or "".join(run.text for run in cell.runs)
+
+
+class Table(Model):
+    columns: list[str | TableCell] = Field(min_length=1, max_length=6)
+    rows: list[list[str | TableCell]] = Field(min_length=1, max_length=12)
+
+    @model_validator(mode="after")
+    def check_width(self):
+        if any(len(row) != len(self.columns) for row in self.rows):
+            raise ValueError("Table row width does not match columns")
+        if any(len(cell_text(cell)) > 180 for row in [self.columns, *self.rows] for cell in row):
+            raise ValueError("Table cell too long; split the table")
+        return self
+
+    @property
+    def text_rows(self):
+        return [[cell_text(cell) for cell in row] for row in [self.columns, *self.rows]]
 
 
 class Slide(Model):
@@ -179,7 +213,9 @@ class Slide(Model):
             if not slots or len(slots) != len(set(slots)):
                 raise ValueError(f"Content role {role} needs distinct nonempty content targets")
             for slot in slots:
-                if slot == "table" and self.table_spec and any(any(row) for row in self.table_spec.rows):
+                if slot == "table" and self.table_spec and any(
+                    any(cell_text(cell) for cell in row) for row in self.table_spec.rows
+                ):
                     continue
                 paragraphs = self.replacements.get(slot, [])
                 if not any(p.text or any(r.text for r in p.runs) for p in paragraphs):
@@ -207,6 +243,13 @@ class Metadata(Model):
     primary_source_id: str | None = Field(default=None, min_length=1, max_length=100)
 
 
+class AuthorRequest(Model):
+    item: str = Field(min_length=1, max_length=200)
+    slide_ids: list[str] = Field(min_length=1, max_length=40)
+    reason: str = Field(min_length=1, max_length=500)
+    status: Literal["missing", "received"] = "missing"
+
+
 class SlideSpec(Model):
     schema_version: Literal["1.3"] = "1.3"
     presentation_id: str
@@ -215,9 +258,14 @@ class SlideSpec(Model):
     spec_version: int = Field(ge=1)
     presentation_metadata: Metadata
     slides: list[Slide] = Field(min_length=1, max_length=40)
+    author_requests: list[AuthorRequest] = Field(default_factory=list, max_length=100)
 
     @model_validator(mode="after")
     def check_order(self):
+        ids = {s.slide_id for s in self.slides}
+        if any(not set(request.slide_ids) <= ids or len(set(request.slide_ids)) != len(request.slide_ids)
+               for request in self.author_requests):
+            raise ValueError("Author requests need distinct existing slide IDs")
         metadata = self.presentation_metadata
         own_source = metadata.primary_source_id if metadata.talk_type == "own_research" else None
         for slide in self.slides:
@@ -314,6 +362,11 @@ class SlideSpec(Model):
                 for s in sorted(self.slides, key=lambda x: x.slide_order)
             ],
         }
+
+    def missing_author_requests(self):
+        pages = {s.slide_id: s.slide_order for s in self.slides}
+        return [{**request.model_dump(), "pages": [pages[sid] for sid in request.slide_ids]}
+                for request in self.author_requests if request.status == "missing"]
 
 
 class ApprovalStatus(Model):
