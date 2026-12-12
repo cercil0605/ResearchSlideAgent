@@ -59,6 +59,12 @@ flowchart TD
 
 コードの全リストは `src/research_slide_agent/` 内を `grep` すると見つかります。
 
+保存を止めない内容指摘（`THESIS_THREAD_REVIEW`、`UNEXPECTED_RESULT_DROPPED`、`METHOD_EXAMPLE_MISSING`、
+`STIMULUS_MISSING`、`COVER_NAME_ORDER`、`AFFILIATION_ABBREVIATED`、`CITATION_FORMAT`、
+`SELF_CITATION_REVIEW`、`SUMMARY_KEY_VISUAL_MISSING`、`PLAN_RESULT_REVIEW`）の意味は[06](06-content.md)にあります。
+`slide_id`と`slot`で場所を確認し、`evidence`と`fix_example`を見て本文・対応付けを直してください。
+`deterministic=false`は見直す候補です。元論文を確認し、指摘を消すためだけに事実を追加しないでください。
+
 ## はみ出しの量を読むには
 
 保存時は `authoring_feedback.pages[].fit_problems`、生成失敗時は `get_job.output.problems` を見ます。

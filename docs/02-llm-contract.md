@@ -9,7 +9,7 @@ AI エージェントが呼ぶ「入口（ツール）」と、返ってくる�
 | 段階 | 入口 | AI が渡すもの | 返ってくるもの | AI に期待すること |
 |---|---|---|---|---|
 | ルール | `get_authoring_context` | part（既定1） | ルール4文書の全文を2つの part に分けたもの（1回約1.4万トークン、`next_part`） | **全 part を読んでから**作り始める |
-| | `get_template_info` | なし | 11種類の見本、枠、配置ごとの容量の目安 | 容量を見て見本と配置を決める |
+| | `get_template_info` | なし | 11種類の見本、枠、配置ごとの容量、段階別の必須役割と推奨役割 | 容量と発表段階を見て見本と配置を決める |
 | | `get_profile` | なし | 自分の ID | — |
 | 作業場所 | `create_project` | なし | `presentation_id`（7日間有効） | 以後この ID を使う |
 | | `get_project` | ID | 今の設計書と資料一覧 | — |
@@ -23,7 +23,7 @@ AI エージェントが呼ぶ「入口（ツール）」と、返ってくる�
 | | `render_pdf_page` | ページ、解像度 | ページの画像 | 範囲を自分で決めるときだけ使う |
 | | `crop_pdf_region` | 図番号（`figure="Fig. 3"`）、または ページと範囲 | 切り抜いた図の画像と `source_id`（図番号も記録） | 図を設計書に使う |
 | 設計書 | `save_slide_spec` | 設計書、今の版番号 | 新しい版番号、**確認が必要なページだけの改善・はみ出しの指摘**（`detail=true` で全ページ）、自動で付けた図番号 | 指摘を読んで直す。切り抜いた図の図題には図番号が要る |
-| | `patch_slides` | 変えたページだけ（差し替え・追加。`slide_order` は最終的な位置）、消すページの ID | 新しい版番号、変えたページの指摘 | 2回目からの修正はこれで送る。全体を送り直さない |
+| | `patch_slides` | 変えたページだけ（差し替え・追加。`slide_order` は最終的な位置）、消すページの ID | 新しい版番号、変えたページと節をまたぐ内容の指摘 | 2回目からの修正はこれで送る。全体を送り直さない |
 | 生成 | `enqueue_generation` | ID、`wait`（既定 true） | 完成まで待って、PPTX の場所と**全ページの一覧画像**（6枚ずつ）。失敗なら `output.problems` と理由。待ち時間（生成120秒・画像化180秒）を超えたら途中の状態 | 一覧を見て、判断できないページだけ個別に見る |
 | | `get_job` | ジョブ ID | 状態、完成なら PPTX の場所 | `failed` なら理由を読んで直す |
 | | `retry_job` | ジョブ ID | ジョブ | 一時的な失敗のときだけ（最大3回） |
@@ -58,6 +58,13 @@ flowchart LR
 保存時の `authoring_feedback.pages[].fit_problems` と生成失敗時の `get_job.output.problems` を読んで修正します。後者は各項目に `page` と `slide_id` も付きます。詳しい量の読み方は [09](09-troubleshoot.md)。
 
 `get_job.output` と `get_preview.job.output` は **JSONオブジェクトまたは `null`** です。以前のJSON文字列から変わったため、クライアント側での再デコードは不要です。
+
+SlideSpec 1.3には、省略可能なメタデータ `thesis`・`thesis_terms`（軸の照合）、`stage`（既定completed、preliminary、plan）、
+`talk_type`（既定paper_review、own_research）、`primary_source_id`（元PDFのID）があります。結果ページの`outcome`はmatch・mismatch・partialです。
+`content_map`にはexample・stimulus、`section`にはvalidation・planを指定できます（型の正本は`schemas/slidespec.json`）。
+planでは結果・考察の節と概要・まとめのresult役割を必須にしません。get_template_infoの`required_content_roles_by_stage.plan`がplanの必須を、
+`required_content_roles`がcompleted・preliminaryの必須を、`advisory_content_roles`が推奨を返します。新しい内容指摘は保存を止めず、
+`code`・`slide_id`・`slot`・`evidence`・`fix_example`・`deterministic`を持ちます。判定範囲は[06](06-content.md)を参照してください。
 
 ## なぜこうしたか
 

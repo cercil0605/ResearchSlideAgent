@@ -50,6 +50,10 @@ flowchart LR
 
 基本の構成は「表紙 → 概要 → 背景 → 関連研究 → 目的 → 手法 → 実験 → 結果 → 考察 → まとめ」です。
 
+`presentation_metadata.stage=plan`では結果・考察の節と概要・まとめのresult役割を必須にしません。
+動作確認はvalidation節（実験・指標の後）、今後の計画はplan節（まとめの前）へ分けられます。
+省略時のcompletedとpreliminaryでは従来どおり結果・考察と結果の図表が必要です（`models.py`）。
+
 ## 論文から設計書まで
 
 ```mermaid
@@ -107,12 +111,32 @@ flowchart TD
 | `METHOD_FIGURE_LAYOUT_REVIEW` | 手法のページが図の説明だけになっていないか |
 | `ADJACENT_TABLE_MERGE_REVIEW` | 隣のページの表とまとめられそう |
 | `LAYOUT_WILL_FAIL` | このまま生成すると配置の検査で失敗する。`pages[].fit_problems` の各項目を直す |
+| `THESIS_THREAD_REVIEW` | thesisかthesis_termsの語が、関連研究・目的・まとめのいずれかの本文にない |
+| `UNEXPECTED_RESULT_DROPPED` | mismatch・partialの結果本文から抽出した語が、概要かまとめの本文にない |
+| `METHOD_EXAMPLE_MISSING` | 手法の節全体（example節を含む）にexampleの対応付けがない |
+| `STIMULUS_MISSING` | 参照PDFに問い・指示などの語があるのに、本編の実験にstimulusの対応付けがない |
+| `COVER_NAME_ORDER` | 登録した著者名より前に所属を示す語がある |
+| `AFFILIATION_ABBREVIATED` | 表紙の所属に「高専」やUniv.等の略記がある。正式名称は推測しない |
+| `CITATION_FORMAT` | 本文・表に著者年や年だけの丸括弧表記がある。年だけの表記には引用でない候補も含む |
+| `SELF_CITATION_REVIEW` | own_researchで、元論文を引用する画像向けcitationがある |
+| `SUMMARY_KEY_VISUAL_MISSING` | 研究のまとめに画像・説明図のどちらもない |
+| `PLAN_RESULT_REVIEW` | planの結果節、または概要・まとめのresult本文に数値がある。目標値と実測値を人が区別する |
 
-図のないページは、それだけでは指摘しません（教授ルール G11 を2026-11に緩めた。`prototypes.py` の `authoring_feedback()`）。
+図のない通常ページは、それだけでは指摘しません。研究のまとめには上記の専用指摘があります（`prototypes.py`の`authoring_feedback()`→`content_feedback.py`の`content_warnings()`）。
+
+新しい内容指摘はすべて`code`・`slide_id`・`slot`・`evidence`・`fix_example`・`deterministic`を持ちます。
+`evidence`は問題の本文・表記で、役割や画像自体がない指摘では空文字です。`deterministic=true`は登録名の前後関係や役割・画像の不在を確定できる場合です。
+語の一致や略称の候補はfalseで返します。語が一致しても主張を正しく保持できた証明にはならず、同義語は一致しないことがあります。
+題名・小見出し・図題は軸や結果の本文照合から除きます。これらの内容指摘は保存を止めません。
+新しい役割を省略した既存設計書も保存できますが、stimulusを指定した設計書では各実験の結果より前に本編の実験方法で示す必要があります。
+
+own_researchでも引用省略は`primary_source_id`のPDFから切り抜いた画像だけです。保存時にサーバーの切り抜き記録と照合し、写真や他論文の図には認めません。
+元論文の図番号の検査は維持します。`primary_source_id`を省略した場合は従来どおり画像ごとのcitationが必要です。
 
 PDF から切り抜いた図（`crop_pdf_region`）の図題には、論文の図・表番号が必要です。図題になく、`crop_pdf_region(figure=…)` で切り抜いた図ならその番号を、そうでなければその図の引用 locator（例 `p.5 Fig.7(a)`）の番号を使い、保存時に図題の先頭へ付けて `authoring_feedback.figure_numbers_added` で知らせます。どちらにもなければ `FIGURE_NUMBER_REQUIRED` で保存できません（`figures.py` の `number_captions()`）。利用者が渡した写真には求めません。
 
 ほかに、見出し枠に見本の文字が残っているページ（`inherited_headings`）と、研究発表で各ページに必要な役割のうち足りないもの（`missing_page_roles`）も返します。
+`patch_slides`でも、軸・想定外の結果・具体例・刺激に関する節をまたぐ指摘は、変更していないページを含めて返します。
 
 `pages[].fit_problems` は文字枠の必要行数と入る行数、表の行数上限や必要高さ、図の配置の問題を返します。登録済みの原図を使うページも検査します（`store.py` の `save_spec()` → `prototypes.py` の `authoring_feedback()` / `build_slide()`）。はみ出しがあっても保存はできます。必要な事実を残したまま文や配置を見直し、指摘を解消してから生成します。この検査は実際の描画や内容の評価ではありません。
 

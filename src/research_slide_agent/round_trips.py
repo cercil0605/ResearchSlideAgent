@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import time
 
+from .content_feedback import CROSS_PAGE_WARNINGS
 from .paper import estimate_tokens
 from .rules import authoring_context
 
@@ -58,10 +59,11 @@ def authoring_context_part(part: int = 1) -> dict:
 
 def compact_feedback(feedback: dict, changed: set[str] | None = None, detail: bool = False) -> dict:
     """Keep only pages that need attention; the LLM already has the text it just sent."""
-    warnings = [w for w in feedback["warnings"] if changed is None or w["slide_id"] in changed]
+    warnings = [w for w in feedback["warnings"]
+                if changed is None or w["slide_id"] in changed or w["code"] in CROSS_PAGE_WARNINGS]
     warned = {w["slide_id"] for w in warnings}
     pages = []
-    considered = [p for p in feedback["pages"] if changed is None or p["slide_id"] in changed]
+    considered = [p for p in feedback["pages"] if changed is None or p["slide_id"] in changed | warned]
     for page in considered:
         if detail:
             pages.append(page)

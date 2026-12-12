@@ -148,6 +148,9 @@ class Store:
             sources = {
                 row["id"]: dict(row) for row in con.execute("SELECT * FROM files WHERE project=?", (project,))
             }
+            primary = spec.presentation_metadata.primary_source_id
+            if primary and (primary not in sources or sources[primary]["kind"] != "pdf"):
+                raise StateError("Primary source must refer to this project's uploaded PDF")
             for slide in spec.slides:
                 refs = (
                     slide.source_references
@@ -167,13 +170,21 @@ class Store:
                         "jpeg",
                     }:
                         raise StateError("Image source is unavailable")
+                    if not any(c.target_id == image.id for c in slide.citations):
+                        origin = json.loads(sources[image.source_id]["origin"] or "null")
+                        if not (spec.presentation_metadata.talk_type == "own_research" and primary
+                                and origin and origin.get("operation") == "pdf_crop_v1"
+                                and origin.get("source_id") == primary):
+                            raise StateError("Each image requires a citation unless cropped from the own research PDF")
             from .figures import number_captions
             from .prototypes import authoring_feedback
 
             numbered = number_captions(spec, sources)
             images = {sid: self.root / row["path"] for sid, row in sources.items()
                       if row["kind"] in {"png", "jpg", "jpeg"}}
-            feedback = authoring_feedback(self.settings.template, spec, images)
+            feedback = authoring_feedback(self.settings.template, spec, images, sources={
+                sid: {**row, "path": self.root / row["path"]} for sid, row in sources.items()
+            })
             if numbered:
                 feedback["figure_numbers_added"] = numbered
             body = spec.model_dump_json()

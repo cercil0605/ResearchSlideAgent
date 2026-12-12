@@ -5,7 +5,7 @@
 ```mermaid
 flowchart LR
     subgraph OK[確認済み]
-        A[自動テスト<br/>pytest 250件]
+        A[自動テスト<br/>pytest 363件]
         B[PowerPoint形式の検証<br/>Microsoft公式SDK]
         C[Codex CLIで<br/>論文1本を完走]
     end
@@ -129,6 +129,25 @@ flowchart LR
 - ChatGPT デスクトップ（Codex / Work モード）、Claude Desktop、Gemini CLI での生成
 - DDPM比較の反復試行、別の論文・別のモデルに広げた品質や再現性
 - `make build` / `make update` の通し実行
+
+## 内容指摘と計画段階の発表（2026-12-12）
+
+`tests/test_approved_content.py`は合成題材を使い、評価用論文の正解リストや教授OK版のPPTXを読まずに作成しました。
+
+| 確認 | 結果・範囲 |
+|---|---|
+| Docker内の`uv sync --frozen`、`ruff check src tests`、`pytest -q` | Python 3.12、`RSA_ENV=development`で363件合格、skipなし。Starlette依存の非推奨警告1件。MakefileにlintターゲットはないためCIと同じruffを実行 |
+| macOSの`pytest -q` | Python 3.13で361件合格、任意の2件はLibreOffice不在・uvがPATHにないためskip。上記Dockerで両方も合格 |
+| 軸・結果・具体例・刺激 | 本文の語の有無、mismatch・partialの概要／まとめへの指摘、手法全体のexample、参照した合成PDF本文によるstimulusの指摘、刺激より先の結果の拒否。節をまたぐ指摘がpatchでも返ること |
+| 表紙と引用 | 登録著者名との空白を除く照合、氏名と所属の逆転、所属略記、丸括弧の引用候補と引用でない括弧の区別 |
+| 自己研究の図 | 元PDFの切り抜き図がcitationなしで保存・patch・生成でき、図番号が残ること。写真・他論文の図・別資料の画像には例外を広げないこと |
+| まとめと計画段階 | overviewをまとめに使う生成・再検査。結果ページなしのplanを保存からworker生成まで確認。completed・preliminaryの結果要件を維持。計画の数値は見直す候補として返す |
+| 互換性・配布物 | `examples/*.slidespec.json`の全件、生成スキーマの一致、ルール4文書と配布wheel、指摘6項目の形を検査 |
+| `scripts/template_smoke.py` | 成功。正本と対応表、書式版は変更なし |
+| Microsoft Open XML SDK | .NET 8コンテナで正本、template_smoke出力、合成plan出力、overviewを使った合成まとめ出力の4ファイルがすべてエラー0件 |
+
+これは型・文字列・生成形式の回帰検査です。実論文を使った反復生成、教授役によるyes/no評価、オーナーの確認、PowerPoint実機の表示は未確認です。
+語の一致が研究の主張を正しく保持したことや、考察の深さを保証するものではありません。
 
 ## LLM に渡す量（2026-11-20）
 
