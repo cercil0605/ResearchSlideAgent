@@ -14,7 +14,17 @@ a human (or a later LLM judge) must check, and counts what can be counted mechan
   and slides whose citation names a Fig. but show none.
 - evidence (needs --db): slides with a page locator in source_references / citations.
 - answer key (--answer-key): which expected numbers appear on the slides, coverage of must-include
-  numbers and figures/tables, and the claims left for a person or LLM judge to check.
+  numbers and figures/tables, and the claims left for a person or LLM judge to check. Keys may also
+  list stimuli, methods (worked examples, equations), format items and outside_paper materials;
+  stimuli/methods with `accept`/`all_of` strings are matched in the slide text, claims with `signals`
+  get a hint (a person still judges them), outside_paper items are listed for the author-request
+  checklist and never scored.
+- format (always): cover lines in "name, then affiliation" order (needs `cover_authors` in the key),
+  citations not in the G14 form ` [Author 'YY]` such as "(Tanaka ら, 2025)" or "(2023)", whether
+  the summary slide has an image, tables split over consecutive slides under the same header, and
+  (with a key) whether every stimulus is shown before the first results slide.
+
+Hidden slides (show="0") are skipped but keep their slide numbers.
 """
 
 from __future__ import annotations
@@ -36,6 +46,8 @@ LOCATOR_PAGE = re.compile(r"(p{1,2}\.\s*\d|ページ|\d+\s*頁)")
 def normalize(text: str) -> str:
     text = unicodedata.normalize("NFKC", text)
     text = text.replace("−", "-").replace("–", "-")
+    # Office equations: INCREMENT and bullet operators read as Delta and a middle dot.
+    text = text.replace("∆", "Δ").replace("∙", "·").replace("⋅", "·")
     # PDF extraction and slide text both insert stray spaces inside numbers ("0. 986").
     text = re.sub(r"(\d)\s*\.\s*(\d)", r"\1.\2", text)
     return text
@@ -67,20 +79,69 @@ def paper_numbers(pdf: Path) -> set[str]:
     return found
 
 
-def slide_texts(pptx: Path) -> list[str]:
-    from pptx import Presentation
+FALLBACK = re.compile(r"<mc:Fallback>.*?</mc:Fallback>", re.S)
+PARAGRAPH = re.compile(r"<a:p>.*?</a:p>|<a:p/>|<a14:m>.*?</a14:m>", re.S)
+RUN_TEXT = re.compile(r"<(?:a|m):t(?: [^>]*)?>([^<]*)</(?:a|m):t>")
+TABLE = re.compile(r"<a:tbl>.*?</a:tbl>", re.S)
+ROW = re.compile(r"<a:tr\b.*?</a:tr>", re.S)
+CELL = re.compile(r"<a:tc\b.*?</a:tc>", re.S)
 
-    texts = []
+
+def _xml_text(xml: str) -> str:
+    """Paragraph text of a slide part, including grouped shapes, table cells and Office equations.
+
+    python-pptx's text frames skip groups and equations (mc:AlternateContent), so read the XML.
+    The mc:Fallback copy of an equation is dropped so it is not counted twice.
+    """
+    from html import unescape
+
+    lines = ["".join(RUN_TEXT.findall(p)) for p in PARAGRAPH.findall(FALLBACK.sub("", xml))]
+    return unescape("\n".join(line for line in lines if line.strip()))
+
+
+def deck_structure(pptx: Path) -> list[dict]:
+    """One entry per slide: hidden flag, title, text, whether it shows an image, table header rows."""
+    from html import unescape
+
+    from pptx import Presentation
+    from pptx.enum.shapes import PP_PLACEHOLDER
+
+    slides = []
     for slide in Presentation(str(pptx)).slides:
-        parts = []
+        xml = FALLBACK.sub("", slide.part.blob.decode("utf-8"))
+        title = ""
+        candidates = []
         for shape in slide.shapes:
-            if shape.has_text_frame:
-                parts.append(shape.text_frame.text)
-            if getattr(shape, "has_table", False) and shape.has_table:
-                for row in shape.table.rows:
-                    parts.append(" | ".join(c.text for c in row.cells))
-        texts.append("\n".join(parts))
-    return texts
+            if not shape.has_text_frame or not shape.text_frame.text.strip():
+                continue
+            text = shape.text_frame.text.strip()
+            if shape.is_placeholder and shape.placeholder_format.type in (PP_PLACEHOLDER.TITLE,
+                                                                          PP_PLACEHOLDER.CENTER_TITLE):
+                title = text
+                break
+            if not re.fullmatch(r"\d+", text):
+                candidates.append((shape.top or 0, text))
+        if not title and candidates:
+            title = min(candidates)[1]
+        headers = []
+        for table in TABLE.findall(xml):
+            first = ROW.search(table)
+            if first:
+                headers.append(tuple(normalize(unescape("".join(RUN_TEXT.findall(c)))).strip()
+                                     for c in CELL.findall(first.group(0))))
+        slides.append({
+            "hidden": slide._element.get("show") == "0",
+            "title": title,
+            "text": _xml_text(xml),
+            "has_image": bool(re.search(r"<p:pic>|<c:chart\b", xml)),
+            "table_headers": headers,
+        })
+    return slides
+
+
+def slide_texts(pptx: Path) -> list[str]:
+    """Visible text per slide; a hidden slide keeps its number but contributes no text."""
+    return ["" if s["hidden"] else s["text"] for s in deck_structure(pptx)]
 
 
 def number_check(texts: list[str], known: set[str]) -> dict:
@@ -192,10 +253,118 @@ def _contains_value(deck: str, value: str) -> bool:
     return re.search(head + re.escape(value) + tail, deck) is not None
 
 
-def answer_key_check(texts: list[str], key: dict, figures: set | None) -> dict:
+def _flatten(text: str) -> str:
     # Drop spaces inside a line ("17 秒", "3. 17") but keep line, text-box and slide breaks, so that
     # separate values ("3.17" and a page number "2" below it) are never joined into "3.172".
-    deck = "\n".join(re.sub(r"[ \t\u3000]+", "", line) for line in normalize("\n\n".join(texts)).splitlines())
+    return "\n".join(re.sub(r"[ \t　]+", "", line) for line in normalize(text).splitlines())
+
+
+def _groups(item: dict) -> list[list[str]] | None:
+    """Strings an item needs on the slides: every group must match, any string within a group."""
+    if item.get("all_of"):
+        return item["all_of"]
+    if item.get("accept"):
+        return [item["accept"]]
+    if item.get("signals"):
+        return item["signals"]
+    return None
+
+
+def _matches(text: str, groups: list[list[str]]) -> bool:
+    return all(any(_contains_value(text, a) for a in group) for group in groups)
+
+
+def _first_page(pages: list[str], groups: list[list[str]]) -> int | None:
+    """Slide number by which every group has appeared (each group's first slide, the latest of them)."""
+    firsts = []
+    for group in groups:
+        hit = next((i for i, page in enumerate(pages, 1) if _matches(page, [group])), None)
+        if hit is None:
+            return None
+        firsts.append(hit)
+    return max(firsts)
+
+
+RESULTS_TITLE = re.compile(r"結果|Results?\b", re.I)
+NOT_RESULTS_TITLE = re.compile(r"概要|まとめ|Summary|Overview|Abstract|Conclusion", re.I)
+SUMMARY_TITLE = re.compile(r"まとめ|Summary|Conclusions?\b|結論", re.I)
+AFFILIATION = re.compile(r"大学|高専|高等専門学校|研究所|研究科|研究院|学部|University|Institute|College", re.I)
+# Not the G14 form ` [Tanakaら '25]`: "(Tanaka ら, 2025)", "(Smith et al., 2023)", "(2023)", "Itoら(2024)".
+NON_G14_CITATION = re.compile(
+    r"\([^()\n]{0,40}?(?:ら|et al\.?|他)\s*[,、]?\s*(?:19|20)\d\d[a-z]?\s*\)"
+    r"|\(\s*(?:19|20)\d\d[a-z]?\s*\)")
+
+
+def _visible(structure: list[dict]) -> list[tuple[int, dict]]:
+    return [(i, s) for i, s in enumerate(structure, 1) if not s["hidden"]]
+
+
+def results_page(structure: list[dict]) -> int | None:
+    """First visible slide whose title names results (not the overview or summary)."""
+    return next((i for i, s in _visible(structure)
+                 if RESULTS_TITLE.search(s["title"]) and not NOT_RESULTS_TITLE.search(s["title"])), None)
+
+
+def cover_order(structure: list[dict], authors: list[str] | None) -> dict:
+    """Each author line on the cover reads "name, then affiliation" (professor rule G04)."""
+    if not authors:
+        return {"pass": None, "reason": "no cover_authors in the answer key", "authors": []}
+    lines = [re.sub(r"[ \t　]+", "", line) for line in normalize(structure[0]["text"]).splitlines()]
+    rows = []
+    for name in authors:
+        key = re.sub(r"\s+", "", normalize(name))
+        line = next((line for line in lines if key in line), None)
+        if line is None:
+            rows.append({"author": name, "status": "missing"})
+            continue
+        affiliation = AFFILIATION.search(line)
+        first = affiliation is not None and affiliation.start() < line.index(key)
+        rows.append({"author": name, "status": "affiliation_first" if first else "ok", "line": line})
+    return {"pass": all(r["status"] == "ok" for r in rows), "authors": rows}
+
+
+def format_checks(structure: list[dict], cover_authors: list[str] | None = None) -> dict:
+    visible = _visible(structure)
+    citations = []
+    for i, s in visible:
+        for m in NON_G14_CITATION.finditer(normalize(s["text"])):
+            citations.append({"slide": i, "text": m.group(0)})
+    summary = next((i for i, s in reversed(visible) if SUMMARY_TITLE.search(s["title"])), None)
+    splits = []
+    for (i, a), (j, b) in zip(visible, visible[1:]):
+        shared = set(h for h in a["table_headers"] if any(h)) & set(b["table_headers"])
+        for header in shared:
+            splits.append({"slides": [i, j], "header": list(header)})
+    return {
+        "cover_name_then_affiliation": cover_order(structure, cover_authors),
+        "non_g14_citations": citations,
+        "summary_slide": summary,
+        "summary_has_image": None if summary is None else structure[summary - 1]["has_image"],
+        "split_tables": splits,
+        "results_slide": results_page(structure),
+    }
+
+
+def _format_pass(check: str, fmt: dict | None, stimulus_order: dict | None):
+    if fmt is None:
+        return None
+    if check == "cover_name_then_affiliation":
+        return fmt["cover_name_then_affiliation"]["pass"]
+    if check == "g14_citations":
+        return not fmt["non_g14_citations"]
+    if check == "summary_has_image":
+        return fmt["summary_has_image"]
+    if check == "tables_not_split":
+        return not fmt["split_tables"]
+    if check == "stimuli_before_results":
+        return None if stimulus_order is None else stimulus_order["pass"]
+    raise ValueError(f"unknown format check: {check}")
+
+
+def answer_key_check(texts: list[str], key: dict, figures: set | None,
+                     structure: list[dict] | None = None) -> dict:
+    deck = _flatten("\n\n".join(texts))
+    pages = [_flatten(t) for t in texts]
     rows = []
     for item in key["numbers"]:
         hit = any(_contains_value(deck, a) for a in item["accept"])
@@ -206,6 +375,41 @@ def answer_key_check(texts: list[str], key: dict, figures: set | None) -> dict:
                     "shown": None if figures is None else _figure_key(f["figure"]) in figures}
                    for f in key.get("figures", [])]
     must_figures = [f for f in figure_rows if f["must_include"]]
+
+    def matched(group: str) -> list[dict]:
+        out = []
+        for item in key.get(group, []):
+            groups = _groups(item)
+            out.append({"id": item["id"], "must_include": item["must_include"], "statement": item["statement"],
+                        "before_results": item.get("before_results", True),
+                        "found": None if groups is None else _matches(deck, groups),
+                        "first_slide": None if groups is None else _first_page(pages, groups)})
+        return out
+
+    stimuli, methods = matched("stimuli"), matched("methods")
+    stimulus_order = None
+    if structure is not None and stimuli:
+        results = results_page(structure)
+        # A stimulus of a later (planned) study may come after the results; the key marks it before_results: false.
+        late = [s["id"] for s in stimuli if s["before_results"] and results is not None
+                and s["first_slide"] is not None and s["first_slide"] >= results]
+        stimulus_order = {"results_slide": results, "late": late, "pass": not late}
+    fmt = None if structure is None else format_checks(structure, key.get("paper", {}).get("cover_authors"))
+    format_rows = [{"id": f["id"], "must_include": f["must_include"], "check": f["check"],
+                    "statement": f["statement"], "found": _format_pass(f["check"], fmt, stimulus_order)}
+                   for f in key.get("format", [])]
+    claims = [{"id": c["id"], "must_include": c["must_include"], "statement": c["statement"],
+               "locator": c["locator"],
+               "signal_found": None if not c.get("signals") else _matches(deck, c["signals"])}
+              for c in key.get("claims", [])]
+
+    def tally(items, field):
+        must_items = [r for r in items if r["must_include"]]
+        return {"must_passed": sum(r[field] is True for r in must_items),
+                "must_unscored": sum(r[field] is None for r in must_items),
+                "must_total": len(must_items),
+                "must_failed": [r["id"] for r in must_items if r[field] is False]}
+
     return {
         "status": key.get("status"),
         "numbers_found": sum(r["found"] for r in rows), "numbers_total": len(rows),
@@ -214,8 +418,21 @@ def answer_key_check(texts: list[str], key: dict, figures: set | None) -> dict:
         "must_figures_total": len(must_figures),
         "missing_numbers": [r for r in rows if not r["found"]],
         "figures": figure_rows,
-        "claims_to_judge": [{"id": c["id"], "must_include": c["must_include"], "statement": c["statement"],
-                             "locator": c["locator"]} for c in key.get("claims", [])],
+        "claims_to_judge": claims,
+        "stimuli": stimuli,
+        "methods": methods,
+        "format": format_rows,
+        "stimulus_order": stimulus_order,
+        "summary": {
+            "numbers": tally(rows, "found"),
+            "claims_signals": tally(claims, "signal_found"),
+            "stimuli": tally(stimuli, "found"),
+            "methods": tally(methods, "found"),
+            "format": tally(format_rows, "found"),
+            "figures": tally(figure_rows, "shown"),
+        },
+        "outside_paper": [{"id": x["id"], "what": x["what"], "deck_pages": x.get("deck_pages", [])}
+                          for x in key.get("outside_paper", [])],
     }
 
 
@@ -228,13 +445,15 @@ def main() -> None:
     parser.add_argument("--answer-key", type=Path)
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
-    texts = slide_texts(args.pptx)
-    result = {"numbers": number_check(texts, paper_numbers(args.pdf))}
+    structure = deck_structure(args.pptx)
+    texts = ["" if s["hidden"] else s["text"] for s in structure]
+    key = json.loads(args.answer_key.read_text()) if args.answer_key else None
+    result = {"numbers": number_check(texts, paper_numbers(args.pdf)),
+              "format": format_checks(structure, (key or {}).get("paper", {}).get("cover_authors"))}
     if args.db and args.project:
         result["spec"] = spec_checks(args.db, args.project)
-    if args.answer_key:
-        key = json.loads(args.answer_key.read_text())
-        result["answer_key"] = answer_key_check(texts, key, shown_figures(texts, args.db, args.project))
+    if key:
+        result["answer_key"] = answer_key_check(texts, key, shown_figures(texts, args.db, args.project), structure)
     if args.json:
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return
@@ -243,6 +462,17 @@ def main() -> None:
           f"  found rate: {n['found_rate']}")
     for row in n["missing"]:
         print(f"  slide {row['slide']:>2}  {row['number']:<10} …{row['context']}…")
+    f = result["format"]
+    print(f"format: cover name→affiliation {f['cover_name_then_affiliation']['pass']}, "
+          f"non-G14 citations {len(f['non_g14_citations'])}, summary slide {f['summary_slide']} "
+          f"image {f['summary_has_image']}, split tables {len(f['split_tables'])}, results slide {f['results_slide']}")
+    for row in f["cover_name_then_affiliation"]["authors"]:
+        if row["status"] != "ok":
+            print(f"  cover {row['status']}: {row['author']}")
+    for row in f["non_g14_citations"]:
+        print(f"  slide {row['slide']:>2}  citation not in G14 form: {row['text']}")
+    for row in f["split_tables"]:
+        print(f"  table split over slides {row['slides']}: {' | '.join(row['header'])}")
     if "spec" in result:
         for k, v in result["spec"].items():
             print(f"{k}: {json.dumps(v, ensure_ascii=False)}")
@@ -258,7 +488,19 @@ def main() -> None:
         for row in a["figures"]:
             if row["shown"] is False:
                 print(f"  not shown {row['id']} {row['figure']}{' (must)' if row['must_include'] else ''}")
+        for group, label in (("stimuli", "stimuli"), ("methods", "methods"), ("format", "format"),
+                             ("claims_signals", "claim signals (hints; judge by hand)")):
+            t = a["summary"][group]
+            if t["must_total"]:
+                print(f"  must {label}: {t['must_passed']}/{t['must_total']}"
+                      + (f" ({t['must_unscored']} by hand)" if t["must_unscored"] else "")
+                      + (f"  failed: {', '.join(t['must_failed'])}" if t["must_failed"] else ""))
+        if a["stimulus_order"] and a["stimulus_order"]["late"]:
+            print(f"  stimuli first shown on or after the results slide {a['stimulus_order']['results_slide']}: "
+                  f"{', '.join(a['stimulus_order']['late'])}")
         print(f"  claims to judge by hand: {len(a['claims_to_judge'])}")
+        if a["outside_paper"]:
+            print(f"  outside-paper materials to ask the author for: {len(a['outside_paper'])}")
 
 
 if __name__ == "__main__":
