@@ -2,6 +2,8 @@
 
 「動く」と言える範囲です。新しく確かめたら、日付と方法を書き足してください。
 
+2026-12-13: `test_approved_content.py`は59件合格、`ruff check src tests`も合格。内容指摘のPDF解析が例外を返しても保存でき、自己引用を外す提案が元PDFの切り抜き記録を持つ画像だけに出ることを追加確認しました。
+
 ```mermaid
 flowchart LR
     subgraph OK[確認済み]

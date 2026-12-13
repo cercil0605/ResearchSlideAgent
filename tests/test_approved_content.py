@@ -135,6 +135,22 @@ def test_stimulus_without_source_evidence_is_not_guessed():
     assert not found(quality(), "STIMULUS_MISSING")
 
 
+@pytest.mark.parametrize("error", [IndexError("empty page tree"), ValueError("invalid content stream")])
+def test_advisory_pdf_parse_failure_does_not_block_save(store, monkeypatch, error):
+    project = store.create("alice")
+    source = store.register("alice", project["id"], "study.pdf", pdf_bytes())
+    raw = quality()
+    raw["presentation_id"] = project["id"]
+    raw["presentation_metadata"]["primary_source_id"] = source["source_id"]
+
+    def broken_inventory(data):
+        raise error
+
+    monkeypatch.setattr("research_slide_agent.content_feedback.inventory", broken_inventory)
+    store.save_spec("alice", project["id"], SlideSpec.model_validate(raw), 0)
+    assert store.project("alice", project["id"])["version"] == 1
+
+
 def test_stimulus_after_results_is_rejected_but_legacy_and_multiple_cycles_work():
     raw = quality()
     experiment = page(raw, "experiment")
@@ -252,16 +268,18 @@ def test_own_research_citation_exception_cannot_hide_other_sources(store, failur
 
 
 @pytest.mark.parametrize("talk_type,expected", [("own_research", True), ("paper_review", False)])
-def test_self_citation_review_is_limited_to_the_original_paper(store, talk_type, expected):
-    _, raw, source, _ = own_image(store)
+@pytest.mark.parametrize("crop", [False, True])
+def test_self_citation_review_is_limited_to_the_original_paper(store, talk_type, expected, crop):
+    _, raw, source, image = own_image(store, crop=crop)
+    sources = {source["source_id"]: source, image["source_id"]: image}
     slide = raw["slides"][0]
     raw["presentation_metadata"]["talk_type"] = talk_type
     slide["citations"] = [{"target_id": "sample", "source": slide["source_references"][0],
                            "author": "山田", "year": 2025}]
     slide["replacements"]["図題"] = [{"text": "Fig. 1 [山田 '25]"}]
-    assert bool(found(raw, "SELF_CITATION_REVIEW")) is expected
+    assert bool(found(raw, "SELF_CITATION_REVIEW", sources)) is (expected and crop)
     raw["presentation_metadata"]["primary_source_id"] = "another-paper"
-    assert not found(raw, "SELF_CITATION_REVIEW")
+    assert not found(raw, "SELF_CITATION_REVIEW", sources)
     assert source["source_id"] != "another-paper"
 
 
