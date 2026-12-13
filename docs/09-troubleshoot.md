@@ -24,6 +24,7 @@ flowchart TD
 | `ATTACHMENT_ORIGIN_NOT_ALLOWED` | 添付の取得先が許可されていない | `RSA_ATTACHMENT_HOSTS` を確認 |
 | `ATTACHMENT_HTTP_*` / `ATTACHMENT_TIMEOUT` | 添付の取得に失敗 | ChatGPT で添付し直す。ログインの問題ではない |
 | `PDF_DPI_INVALID` / `PDF_REGION_INVALID` | 画像化・切り抜きの指定ミス | 解像度は72〜300、範囲は0〜1 |
+| `PDF_TEXT_EXTRACTION_FAILED` | Unicode対応表のないCIDフォントの本文をPopplerで抽出できない | `pdftotext`とCMapデータ（Debianでは`poppler-data`）を確認する。文字化けした本文から内容を推測しない |
 | `FIGURE_ID_INVALID` | `crop_pdf_region(figure=…)` の書き方が違う | `read_paper` の `figures` にある `Fig. 3`・`Table 2` の形で渡す |
 | `FIGURE_NOT_FOUND` | その番号の図題が PDF で見つからない | `read_paper` の一覧を見直す。なければ `render_pdf_page` で見て page と region を渡す |
 | `FIGURE_REGION_UNKNOWN` | 図の範囲を推定できない（表、文字だけのアルゴリズムなど） | `render_pdf_page` で見て page と region を渡す。表は `table_spec` で作る |

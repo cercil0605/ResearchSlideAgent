@@ -11,9 +11,9 @@ from typing import Any
 
 RULES_RESOURCE_URI = "research-slides://authoring-context"
 SERVER_INSTRUCTIONS = (
-    "First read every part of get_authoring_context in full, then get_template_info. Read PDF papers "
+    "Read get_authoring_context fully once; reuse rules already in context. Then get_template_info. Read papers "
     "fully with read_paper; crop figures with crop_pdf_region(figure=...). Map required content to "
-    "schema 1.3 body slots; preserve contributions, conditions and caveats; ground claims in the paper; "
+    "schema 1.3 body slots; preserve comparisons, conditions and conclusions; ground claims in the paper; "
     "never truncate. Save once, then send changes with patch_slides. enqueue_generation waits and returns "
     "page overviews: fix readability before delivery. Autonomous unless discussion is requested."
 )

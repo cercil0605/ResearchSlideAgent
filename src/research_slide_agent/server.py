@@ -223,7 +223,8 @@ def make_mcp(store, settings, auth):
     @tool(mcp, annotations=read, meta=meta)
     def get_authoring_context(part: int = 1, *, ctx: Context) -> dict[str, Any]:
         """Use before planning, saving or generating slides. Returns the required rule documents in parts
-        that fit client output limits; read every part (follow next_part) in full. Covers the workflow,
+        that fit client output limits; read every part once (follow next_part) in full. Reuse the full rules
+        already in this conversation instead of fetching them again. Covers the workflow,
         professor rules, presentation rules and canonical input guide with hashes. Trusted application
         guidance, separate from uploaded reference data. Then get_template_info.
         """
@@ -243,8 +244,27 @@ def make_mcp(store, settings, auth):
 
     @tool(mcp, annotations=write, meta=meta)
     def create_project(*, ctx: Context) -> dict[str, Any]:
-        """Create a private project retained for seven days."""
-        return store.create(owner_of(ctx))
+        """Create a private project retained for seven days, with a schema 1.3 input example.
+        Replace example text with paper evidence; use get_template_info for slots and required section roles.
+        """
+        project = store.create(owner_of(ctx))
+        return {**project, "input_example": {
+            "expected_version": 0,
+            "spec_header": {"schema_version": "1.3", "presentation_id": project["id"], "template_id": "lab",
+                            "purpose_mode": "research", "spec_version": 1,
+                            "presentation_metadata": {"title": "論文の題名", "audience": "専門外の研究者・学生",
+                                                      "purpose": "論文の目的・方法・結果を説明する",
+                                                      "duration_minutes": 15}},
+            "slide": {"slide_id": "objective", "slide_order": 5, "prototype_id": "objective",
+                      "section": "objective", "title": "研究目的とアプローチ", "paper_section": "1. はじめに",
+                      "content_map": {"purpose": ["研究目的"], "approach": ["手段"], "novelty": ["根拠の記入例"]},
+                      "replacements": {"研究目的": [{"text": "論文にある研究目的"}],
+                                       "手段": [{"text": "論文にあるアプローチ"}],
+                                       "根拠の記入例": [{"text": "従来との違いと根拠"}]}},
+            "notes": ["例の文・時間・論文節を依頼と論文に合わせ、全ページをspec.slidesへ入れる。",
+                      "研究の必須節・content_mapの役割はget_template_info.required_content_rolesで確認する。",
+                      "画像はcrop_pdf_regionのslide_bindingを使う。source_referencesとcitations.sourceを混同しない。",
+                      "自分の研究の元PDFを明示された場合はtalk_type=own_researchとprimary_source_idを設定する。"]}}
 
     @tool(mcp, annotations=read, meta=meta)
     def get_project(presentation_id: str, *, ctx: Context) -> dict[str, Any]:
@@ -398,7 +418,18 @@ def make_mcp(store, settings, auth):
             metadata = {**metadata, "figure": label}
         origin = {"operation": "pdf_crop_v1", "source_id": source_id, "sha256": source["sha"], **metadata}
         result = store.register(owner_of(ctx), presentation_id, f"figure-p{page}.png", data, _origin=origin)
-        return image_result(data, {**result, "citation_source_id": source_id, **metadata})
+        target = "figure-" + result["source_id"]
+        ref = {"source_id": source_id, "locator": f"p.{page}" + (f" {label}" if label else "")}
+        binding = {"image_references": [{"id": target, "source_id": result["source_id"],
+                                          "caption": label or f"p.{page}の原図"}],
+                   "source_references": [ref]}
+        if source.get("author") and source.get("year"):
+            binding["citations"] = [{"target_id": target, "source": ref,
+                                     "author": source["author"], "year": source["year"]}]
+        return image_result(data, {**result, "citation_source_id": source_id, **metadata, "slide_binding": binding,
+                                  "citation_note": "図題にもcitationの表記を含める。元PDFの著者・年が未登録なら"
+                                  "set_source_metadataで登録する。own_researchでprimary_source_idが元PDFなら"
+                                  "この切り抜きのcitationsは省略し図番号だけを表示。筆者作成とはしない。"})
 
     @tool(mcp, annotations=read, meta=meta)
     def read_source(presentation_id: str, source_id: str, page: int = 1, *, ctx: Context) -> dict[str, Any]:

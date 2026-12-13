@@ -31,14 +31,14 @@ flowchart TD
 |---|---|
 | `get_authoring_context` | `rules.py` の `authoring_context()` を `round_trips.py` の `authoring_context_part()` が part に分ける |
 | `get_template_info` | `llm_view.py` の `template_info()` → `engine.py` の `template_info()` → `prototypes.py` の `capacity_catalog()`（配置ごとの容量、表の行数） |
-| `create_project` / `get_project` | `store.py` の `create()` / `project()` |
+| `create_project` / `get_project` | `store.py` の `create()` / `project()`。`server.py`が初回の入力例を付ける |
 | `register_local_file` | `server.py` の `read_local_file()` → `store.py` の `register()` → `files.py` の `validate_file()` |
 | `register_chatgpt_file` | `server.py` の `download_attachment()` → `store.py` の `register()` |
 | `create_upload` | `auth.py` の `sign()`、受け口は `app.py` の `upload()` |
 | `set_source_metadata` | `store.py` の `source_metadata()` |
-| `read_paper` | `paper.py` の `read_paper()`（本文の分割、節、図・表の一覧） |
+| `read_paper` | `paper.py` の `read_paper()`（本文の分割、節、図・表の一覧）。Unicode対応表のないCIDフォントは`_poppler_pages()`で本文と位置を取得 |
 | `read_source` | `files.py` の `extract()` |
-| `render_pdf_page` / `crop_pdf_region` | `pdf_assets.py` の `render_page()`。`figure=` のときは `paper.py` の `find_figure()` で範囲を決める |
+| `render_pdf_page` / `crop_pdf_region` | `pdf_assets.py` の `render_page()`。`figure=` のときは `paper.py` の `find_figure()` で範囲を決める。`server.py`が画像・元PDF・引用のIDを結び付けた`slide_binding`を返す |
 | `save_slide_spec` | `models.py` の型チェック → `store.py` の `save_spec()`（`figures.py` の `number_captions()` が切り抜き図の図題へ図番号を付ける。番号は切り抜きの記録、引用 locator の順に探し、なければ `FIGURE_NUMBER_REQUIRED`）→ `prototypes.py` の `authoring_feedback()` → `round_trips.py` の `compact_feedback()` で確認が必要なページだけにする |
 | `patch_slides` | `round_trips.py` の `merge_slides()` で差し替え・追加・削除 → `store.py` の `save_spec()`。`compact_feedback()` は変更ページと節をまたぐ内容指摘を返す |
 | `enqueue_generation` / `retry_job` | `store.py` の `enqueue()` / `retry()`。`wait` のときは `round_trips.py` の `wait_for()` で完成を待ち、`server.py` の `overview_sheets()` で一覧画像を作る |

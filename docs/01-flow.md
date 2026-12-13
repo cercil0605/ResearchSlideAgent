@@ -68,7 +68,7 @@ sequenceDiagram
 |---|---|---|
 | `get_authoring_context()` | `rules.py` の `authoring_context()` が4文書を読む | 4文書の全文とハッシュ |
 | `get_template_info()` | `engine.py` の `template_info()` | 見本ページ11種、枠の名前、配置ごとの容量の目安（`slot_capacity`） |
-| `create_project()` | `store.py` の `create()` | `{"id": "a1b2…", "version": 0}`（7日有効） |
+| `create_project()` | `store.py` の `create()`、`server.py`が入力例を付ける | `id`、`version: 0`（7日有効）、必須ルート・metadata・ページの`input_example` |
 | `register_local_file(path="/Users/kei/Downloads/paper.pdf")` | `server.py` の `read_local_file()`（許可フォルダか確認）→ `files.py` の `validate_file()`（形式・大きさ）→ `store.py` の `register()`（保存） | `{"source_id": "f9e8…", "kind": "pdf"}` |
 
 ## ② 論文を読む
@@ -76,7 +76,7 @@ sequenceDiagram
 | AI が送る | サーバーで動くコード | 返るもの |
 |---|---|---|
 | `read_paper(source_id="f9e8…")` | `paper.py` の `read_paper()`（pypdf で本文と文字の位置を読む） | 全ページの本文。長い論文は2〜3回に分かれ、`next_part` で続きを読む。1回目に節の見出しと図・表の一覧（`{"id": "Fig. 2", "page": 3, "caption": "…", "region": {…}}`） |
-| `crop_pdf_region(figure="Fig. 2")` | `paper.py` の `find_figure()` で範囲を引く → `pdf_assets.py` の `render_page()`（Poppler）で切り抜き → `store.py` の `register()` | 図題を除いた図全体の画像と新しい `source_id`。図番号と著者・年を記録する |
+| `crop_pdf_region(figure="Fig. 2")` | `paper.py` の `find_figure()` で範囲を引く → `pdf_assets.py` の `render_page()`（Poppler）で切り抜き → `store.py` の `register()` | 図題を除いた図全体の画像と新しい `source_id`。図番号と著者・年を記録し、画像・元PDF・引用を結ぶ`slide_binding`を返す |
 | `render_pdf_page(page=4)` と `crop_pdf_region(page=4, region={…})` | 同上 | 一覧に範囲がない図（`region: null`）や、図の一部だけ使うとき |
 | `set_source_metadata(author="He", year=2016)` | `store.py` の `source_metadata()` | 確定した著者・年 |
 

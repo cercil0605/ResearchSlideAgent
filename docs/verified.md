@@ -2,6 +2,14 @@
 
 「動く」と言える範囲です。新しく確かめたら、日付と方法を書き足してください。
 
+## 初回生成と日本語PDFの修正（2026-12-13）
+
+- 更新したDockerfileをビルドし、Python 3.12・`RSA_ENV=development`・`uv sync --frozen --no-editable`で`ruff check src tests scripts/render_spec.py`が成功、`pytest -q`は392件合格・skipなし（43.20秒）。依存の非推奨警告1件。Makefileにlintターゲットはありません。
+- `test_read_paper.py`はUnicode対応表のない合成CIDフォントPDFを実際のPopplerで読み、日本語本文・図題・図の推定位置を確認します。CropBoxの原点が異なる場合も検査し、抽出器不在と空のPDFを明示的なエラーにすることを確認しました。
+- `test_tools_read_crop_by_number_and_number_the_caption`は初回入力例を公開スキーマで検証し、切り抜きの`slide_binding`を使ったStore保存まで確認します。著者・年が未登録の場合はcitationを作らず、登録後の再取得で正しい引用を返すことも検査します。
+- 更新したDockerイメージのPopplerで、日本語PDFの本文・見出し・図題が欠けずに描画されることを1ページ目で目視しました。実論文の正確な要約や生成品質の合格を示す確認ではありません。
+- ルールの全文再利用、主要な比較・条件別の傾向・著者の結論の保持はルール文で指示します。品質・往復数・実行時間への効果は6回の盲検再評価待ちです。PowerPoint実機は未確認です。
+
 2026-12-13: `test_approved_content.py`は59件合格、`ruff check src tests`も合格。内容指摘のPDF解析が例外を返しても保存でき、自己引用を外す提案が元PDFの切り抜き記録を持つ画像だけに出ることを追加確認しました。
 
 ```mermaid

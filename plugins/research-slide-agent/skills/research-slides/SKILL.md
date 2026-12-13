@@ -5,7 +5,8 @@ description: 論文紹介・学会発表・研究発表のPowerPointを、研究
 
 # Research Slide Agent
 
-構成や本文を作る前に `get_authoring_context` を呼び出し、`required_documents` にある文書をすべて全文読む。
+構成や本文を作る前に `get_authoring_context` の全partを一度取得し、`required_documents` の文書をすべて全文読む。
+同じ会話に取得済みの全文があれば再利用し、制作の段階が変わっただけでは再取得しない。全文を失った場合や接続先が変わった場合は取り直す。
 名前・要約・hashだけを読んで読込済みと扱わない。返された制作ワークフロー、教授ルール、過去資料の説明規則、
 正本の入力手順を適用してから `get_template_info` で実際の接続先の書式と対応範囲を確認する。
 `get_profile` は本人ID、`get_template_info` は書式情報であり、どちらも制作ルールの代わりにはならない。
