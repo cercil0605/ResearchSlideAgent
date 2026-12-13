@@ -149,6 +149,11 @@ def content_warnings(spec, entries, sources):
             warnings.append(_warning("STIMULUS_MISSING", experiments[0], "content_map.stimulus", evidence,
                                      "論文の問い・刺激・指示を結果より前の実験方法へ載せ、stimulusに結び付ける。"))
     for slide in main:
+        if metadata.primary_source_id and slide.table_spec and not any(c.target_id == "table" for c in slide.citations):
+            warnings.append(_warning("TABLE_SOURCE_REVIEW", slide, "table", bodies[slide.slide_id]["table"].splitlines()[0],
+                                     "論文から組み直した表なら、元表番号とページをsource_referencesと"
+                                     "citations(target_id=table)へ残し、登録した著者年を使う。"
+                                     "独自の比較表なら用いた資料の根拠を確認する。"))
         if slide.section == "summary" and not (slide.image_references or slide.diagram_spec):
             warnings.append(_warning("SUMMARY_KEY_VISUAL_MISSING", slide, "image_references", "",
                                      "overview見本でキー画像を再掲し、小見出しを目的・方法・結果と今後の課題に差し替える。",

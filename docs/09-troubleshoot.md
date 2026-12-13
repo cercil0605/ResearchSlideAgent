@@ -65,7 +65,7 @@ flowchart TD
 
 保存を止めない内容指摘（`THESIS_THREAD_REVIEW`、`UNEXPECTED_RESULT_DROPPED`、`METHOD_EXAMPLE_MISSING`、
 `STIMULUS_MISSING`、`COVER_NAME_ORDER`、`AFFILIATION_ABBREVIATED`、`CITATION_FORMAT`、
-`SELF_CITATION_REVIEW`、`SUMMARY_KEY_VISUAL_MISSING`、`PLAN_RESULT_REVIEW`、`EMPHASIS_OVERUSE`）の意味は[06](06-content.md)にあります。
+`SELF_CITATION_REVIEW`、`SUMMARY_KEY_VISUAL_MISSING`、`TABLE_SOURCE_REVIEW`、`PLAN_RESULT_REVIEW`、`EMPHASIS_OVERUSE`）の意味は[06](06-content.md)にあります。
 `slide_id`と`slot`で場所を確認し、`evidence`と`fix_example`を見て本文・対応付けを直してください。
 `deterministic=false`は見直す候補です。元論文を確認し、指摘を消すためだけに事実を追加しないでください。
 

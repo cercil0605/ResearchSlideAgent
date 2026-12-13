@@ -23,7 +23,7 @@ from research_slide_agent.worker import process_one
 TEMPLATE = Path("templates/lab-template.pptx")
 NEW_CODES = {"THESIS_THREAD_REVIEW", "UNEXPECTED_RESULT_DROPPED", "METHOD_EXAMPLE_MISSING", "STIMULUS_MISSING",
              "COVER_NAME_ORDER", "AFFILIATION_ABBREVIATED", "CITATION_FORMAT", "SELF_CITATION_REVIEW",
-             "SUMMARY_KEY_VISUAL_MISSING", "PLAN_RESULT_REVIEW"}
+             "SUMMARY_KEY_VISUAL_MISSING", "PLAN_RESULT_REVIEW", "TABLE_SOURCE_REVIEW"}
 
 
 def quality():
@@ -133,6 +133,31 @@ def test_stimulus_missing_uses_registered_paper_text_without_blocking_save(store
 
 def test_stimulus_without_source_evidence_is_not_guessed():
     assert not found(quality(), "STIMULUS_MISSING")
+
+
+@pytest.mark.parametrize("mode", ["unlinked", "linked", "legacy", "general"])
+def test_native_table_trace_warning_is_advisory_and_preserves_legacy_specs(store, mode):
+    project = store.create("alice")
+    source = store.register("alice", project["id"], "study.pdf", pdf_bytes(), author="Test", year=2025)
+    raw = quality()
+    raw["presentation_id"] = project["id"]
+    if mode != "legacy":
+        raw["presentation_metadata"]["primary_source_id"] = source["source_id"]
+    if mode == "general":
+        raw["purpose_mode"] = "general"
+    if mode == "linked":
+        ref = {"source_id": source["source_id"], "locator": "p.1 Table 2"}
+        for table in (s for s in raw["slides"] if s.get("table_spec")):
+            table["source_references"] = [ref]
+            targets = ["table", "diagram"] if table.get("diagram_spec") else ["table"]
+            table["citations"] = [{"target_id": target, "source": ref, "author": "Test", "year": 2025}
+                                  for target in targets]
+    saved = store.save_spec("alice", project["id"], SlideSpec.model_validate(raw), 0)
+    warnings = [w for w in saved["authoring_feedback"]["warnings"] if w["code"] == "TABLE_SOURCE_REVIEW"]
+    assert bool(warnings) is (mode == "unlinked")
+    assert all({"code", "slide_id", "slot", "evidence", "fix_example", "deterministic"} <= w.keys() for w in warnings)
+    assert all(not w["deterministic"] and w["slot"] == "table" and w["evidence"] for w in warnings)
+    assert store.project("alice", project["id"])["version"] == 1
 
 
 @pytest.mark.parametrize("error", [IndexError("empty page tree"), ValueError("invalid content stream")])

@@ -8,7 +8,7 @@ AI エージェントが呼ぶ「入口（ツール）」と、返ってくる�
 
 | 段階 | 入口 | AI が渡すもの | 返ってくるもの | AI に期待すること |
 |---|---|---|---|---|
-| ルール | `get_authoring_context` | part（既定1） | ルール4文書の全文を2つの part に分けたもの（1回約1.4万トークン、`next_part`） | **全 part を読んでから**作り始める |
+| ルール | `get_authoring_context` | part（既定1） | ルール4文書の全文を2つの part に分けたもの（1回約1.1万トークン）、`next_part`と`reading_instruction` | **全 part を一度読んでから**作り始め、取得済み全文を再利用する |
 | | `get_template_info` | なし | 11種類の見本、枠、配置ごとの容量、段階別の必須役割と推奨役割 | 容量と発表段階を見て見本と配置を決める |
 | | `get_profile` | なし | 自分の ID | — |
 | 作業場所 | `create_project` | なし | `id`（7日間有効）と`input_example`（必須ルート・metadata・ページの入力例） | 例の値を依頼と論文に合わせ、以後このIDをpresentation_idとして使う |

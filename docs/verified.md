@@ -2,6 +2,14 @@
 
 「動く」と言える範囲です。新しく確かめたら、日付と方法を書き足してください。
 
+## 制作ルールの整理と表の出典確認（2026-12-14）
+
+- Python 3.12 Docker・`uv sync --frozen --no-editable`でruff成功、pytestは401件合格・skipなし（42.93秒）。macOSは399件合格・既存の環境依存2件skip（32.04秒）。依存の非推奨警告各1件。
+- 必須4文書の全文配布を維持し、workflowの重複・履歴・例を整理しました。合計95,421→64,984バイト、概算30,732→20,845トークン。各partの返事は概算10,794／10,759トークンです。実際のモデルの課金トークンではありません。
+- `test_rule_responses_fit_when_the_client_shows_both_sdk_copies`で、MCP SDKの本文とstructuredContentを含む各応答が概算25,000トークン未満になることを検査します。全文の再構成とハッシュも従来のテストで維持します。
+- `test_native_table_trace_warning_is_advisory_and_preserves_legacy_specs`は、元論文指定のある研究の表に出典対応がない場合だけ確認候補を返し、保存は止めないことを検査します。table向け引用済み・元論文指定なし・一般説明では指摘しません。
+- 原文と本文の意味の対応、盲検評価での主張保持・往復数・実行時間の改善は未確認です。PowerPoint実機の表示も未確認です。
+
 ## 引用の案内と再試行の修正（2026-12-14）
 
 - macOS・Python 3.13で`ruff check src tests scripts/render_spec.py`が成功、`pytest -q`は394件合格・2件skip（29.33秒）、依存の非推奨警告1件。skipはLibreOfficeとuvのPATHに依存する既存の確認です。
@@ -23,7 +31,7 @@
 ```mermaid
 flowchart LR
     subgraph OK[確認済み]
-        A[自動テスト<br/>pytest 384件]
+        A[自動テスト<br/>pytest 401件]
         B[PowerPoint形式の検証<br/>Microsoft公式SDK]
         C[Codex CLIで<br/>論文1本を完走]
     end

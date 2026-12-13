@@ -9,7 +9,7 @@ from .content_feedback import CROSS_PAGE_WARNINGS
 from .paper import estimate_tokens
 from .rules import authoring_context
 
-RULE_PART_TOKENS = 18_000  # below common MCP client output limits (Claude Code: about 25k tokens)
+RULE_PART_TOKENS = 12_000  # leave room for clients that show both text and structured copies (about 25k total)
 GENERATION_WAIT_SECONDS = 120
 PREVIEW_WAIT_SECONDS = 180
 ISSUE_KEYS = ("missing_page_roles", "inherited_headings", "shared_content_targets", "fit_problems")
@@ -54,6 +54,10 @@ def authoring_context_part(part: int = 1) -> dict:
         raise StateError(f"PART_INVALID: use 1..{len(parts)}")
     return {**{k: v for k, v in context.items() if k != "documents"},
             "part": part, "parts": len(parts), "next_part": part + 1 if part < len(parts) else None,
+            "reading_instruction": f"part {part}/{len(parts)}を返しました。"
+            + (f"次はpart={part + 1}だけを取得してください。" if part < len(parts)
+               else "全partを取得しました。次はget_template_infoへ進んでください。")
+            + "取得済み本文が会話にある限り、制作段階が変わっても同じpartを再取得しないでください。",
             "documents": parts[part - 1]}
 
 

@@ -29,7 +29,7 @@ flowchart TD
 
 | 入口 | 主な実装 |
 |---|---|
-| `get_authoring_context` | `rules.py` の `authoring_context()` を `round_trips.py` の `authoring_context_part()` が part に分ける |
+| `get_authoring_context` | `rules.py` の `authoring_context()` を `round_trips.py` の `authoring_context_part()` が part に分け、次の取得先を示す`reading_instruction`を付ける |
 | `get_template_info` | `llm_view.py` の `template_info()` → `engine.py` の `template_info()` → `prototypes.py` の `capacity_catalog()`（配置ごとの容量、表の行数） |
 | `create_project` / `get_project` | `store.py` の `create()` / `project()`。`server.py`が初回の入力例を付ける |
 | `register_local_file` | `server.py` の `read_local_file()` → `store.py` の `register()` → `files.py` の `validate_file()` |
