@@ -22,6 +22,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from lxml import etree as E
 from pptx import Presentation
 
+from .content_feedback import OVERFLOW_GUIDANCE, content_warnings, dropped_content_warnings
 from .models import (
     ADVISORY_CONTENT_ROLES,
     RESEARCH_CONTENT_ROLES,
@@ -62,9 +63,6 @@ LATIN_CJK_GAP = 0.25
 # Japanese line-breaking rules: these never start (or end) a line, so they move with a neighbour.
 _NO_LINE_START = set("、。，．：；？！）」』】〕〉》ーぁぃぅぇぉっゃゅょァィゥェォッャュョ,.:;?!)]}")
 _NO_LINE_END = set("（「『【〔〈《([{")
-OVERFLOW_GUIDANCE = ("preserve required facts; first review wording, prototype and composition "
-                     "(method/text_visual or two_images for figure-led explanations); "
-                     "split at a meaningful boundary only if the explanation still cannot fit readably")
 
 
 # Inches (left, top, width, height) of method body objects per composition; "frame"/"label" are the figure's.
@@ -144,7 +142,7 @@ def trivial_diagram(diagram):
             and not any(node.kind == "decision" for node in diagram.nodes))
 
 
-def authoring_feedback(template, spec, images=None, *, sources=None):
+def authoring_feedback(template, spec, images=None, *, sources=None, previous_spec=None):
     """Expose inherited headings and actual visual capacity; do not claim semantic review.
     With images (source_id -> path), every page is also laid out as generation would, so
     fit_problems lists every overflow before a job is queued."""
@@ -222,7 +220,8 @@ def authoring_feedback(template, spec, images=None, *, sources=None):
         if fit:
             warnings.append({"slide_id": item.slide_id, "code": "LAYOUT_WILL_FAIL",
                              "guidance": "Generation would fail on this page. Revise every item in fit_problems "
-                                         "(wording, composition, text/figure balance) before enqueue_generation."})
+                                         "before enqueue_generation. " + OVERFLOW_GUIDANCE,
+                             "fix_example": OVERFLOW_GUIDANCE})
         pages.append(page)
     if spec.purpose_mode == "research":
         for previous, item in zip(ordered, ordered[1:]):
@@ -235,9 +234,8 @@ def authoring_feedback(template, spec, images=None, *, sources=None):
                                  "guidance": f"Compare with {previous.slide_id}: a matching adjacent table has only one row. "
                                              "Review a combined table and wording that preserves the facts before splitting. "
                                              "This warning does not establish that the combined table fits."})
-    from .content_feedback import content_warnings
-
     warnings.extend(content_warnings(spec, entries, sources or {}))
+    warnings.extend(dropped_content_warnings(previous_spec, spec, entries))
     return {"pages": pages, "warnings": warnings, "content_review": "not_performed",
             "visual_review": "not_performed"}
 
@@ -619,7 +617,8 @@ def check_text_fit(container, width, height, fallback=16, margins=(0, 0, 0, 0), 
         paragraphs = len([p for p in ps if query(p, "./a:r/a:t")])
         problem = {"code": "TEXT_OVERFLOW", "target": name, "lines_needed": lines_needed,
                    "lines_available": fits, "paragraphs": paragraphs,
-                   "box_inches": [round(width / 914400, 2), round(height / 914400, 2)]}
+                   "box_inches": [round(width / 914400, 2), round(height / 914400, 2)],
+                   "fix_example": OVERFLOW_GUIDANCE}
         raise LayoutError(f"TEXT_OVERFLOW: {name} (about {lines_needed} lines in {paragraphs} paragraph(s) needed, "
                           f"{fits} fit); " + OVERFLOW_GUIDANCE, [problem])
     return math.ceil(required * 12700) + top + bottom
@@ -676,8 +675,9 @@ def clone_table(shape, data, *, max_height):
     if len(data.rows) > max_rows:
         raise LayoutError(
             f"TABLE_OVERFLOW: {len(data.rows)} body rows, at most {max_rows} fit at the template row height; "
-            "select a larger composition or split at a meaningful boundary",
-            [{"code": "TABLE_OVERFLOW", "target": "table", "rows": len(data.rows), "max_body_rows": max_rows}])
+            + OVERFLOW_GUIDANCE,
+            [{"code": "TABLE_OVERFLOW", "target": "table", "rows": len(data.rows), "max_body_rows": max_rows,
+              "fix_example": OVERFLOW_GUIDANCE}])
     rows, failures = [], _Failures()
     for index, values in enumerate([data.columns, *data.rows]):
         # Keep the header, each body row, and the final row with its black bottom rule.
@@ -712,10 +712,10 @@ def clone_table(shape, data, *, max_height):
         tall = [i for i, row in enumerate(rows[1:], 1) if int(row.get("h")) > body]
         raise LayoutError(
             f"TABLE_OVERFLOW: wrapped cells need {total / 914400:.2f} in, {max_height / 914400:.2f} in available "
-            f"(rows taller than one line: {tall}); shorten cells in those rows, use fewer columns' text, "
-            "or split at a meaningful boundary",
+            f"(rows taller than one line: {tall}); " + OVERFLOW_GUIDANCE,
             [{"code": "TABLE_OVERFLOW", "target": "table", "height_needed_inches": round(total / 914400, 2),
-              "height_available_inches": round(max_height / 914400, 2), "wrapped_rows": tall}])
+              "height_available_inches": round(max_height / 914400, 2), "wrapped_rows": tall,
+              "fix_example": OVERFLOW_GUIDANCE}])
     for row in original:
         tbl.remove(row)
     tbl.extend(rows)

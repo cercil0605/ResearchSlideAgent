@@ -44,7 +44,7 @@ flowchart TD
 | `TEMPLATE_CHANGED_RESAVE_REQUIRED` | 正本が更新された | 設計書を保存し直す |
 | **生成** | | |
 | `LAYOUT_REQUIRES_USER_CHANGE` | 収まらないなど、配置の問題 | `output.problems` の全ページ・枠の指摘を直して保存し直す。`output.guidance` は短い説明 |
-| `TEXT_OVERFLOW` / `TABLE_OVERFLOW` | 文字・表が枠に入らない | 文を短くする、ページを分ける、配置を変える |
+| `TEXT_OVERFLOW` / `TABLE_OVERFLOW` | 文字・表が枠に入らない | 各項目の`fix_example`と配布ルールF02の順序で修正する |
 | `TABLE_COLUMNS` | 表が6列以上 | 5列以下にする |
 | `DIAGRAM_LABEL_OVERLAP` | 矢印のラベル同士が候補位置でも重なる | 条件を箱の中へ移すか、意味の区切りで図を分ける |
 | `USER_JOB_LIMIT` | 自分のジョブがまだ動いている | 終わるまで待つ |
@@ -65,9 +65,11 @@ flowchart TD
 
 保存を止めない内容指摘（`THESIS_THREAD_REVIEW`、`UNEXPECTED_RESULT_DROPPED`、`METHOD_EXAMPLE_MISSING`、
 `STIMULUS_MISSING`、`COVER_NAME_ORDER`、`AFFILIATION_ABBREVIATED`、`CITATION_FORMAT`、
-`SELF_CITATION_REVIEW`、`SUMMARY_KEY_VISUAL_MISSING`、`TABLE_SOURCE_REVIEW`、`PLAN_RESULT_REVIEW`、`EMPHASIS_OVERUSE`）の意味は[06](06-content.md)にあります。
+`SELF_CITATION_REVIEW`、`SUMMARY_KEY_VISUAL_MISSING`、`TABLE_SOURCE_REVIEW`、`PLAN_RESULT_REVIEW`、`EMPHASIS_OVERUSE`、`CONTENT_DROPPED_ON_FIX`）の意味は[06](06-content.md)にあります。
 `slide_id`と`slot`で場所を確認し、`evidence`と`fix_example`を見て本文・対応付けを直してください。
 `deterministic=false`は見直す候補です。元論文を確認し、指摘を消すためだけに事実を追加しないでください。
+`CONTENT_DROPPED_ON_FIX`の`slide_id`は修正前の掲載先です。削除したページの場合もあります。
+`evidence`の文を確認し、移動・言い換え先を照合します。文字列の不在の指摘であり、意味の消失をサーバーが判断したものではありません。
 
 ## はみ出しの量を読むには
 
@@ -82,5 +84,6 @@ flowchart TD
 | `rows` / `max_body_rows` | 本文行数と、見本の最小行高で入る上限 |
 | `height_needed_inches` / `height_available_inches` | 折り返し後の表の必要高さと使える高さ |
 | `wrapped_rows` | 見本の本文行高より高くなった行（本文の先頭が1） |
+| `fix_example` | 内容を保持する修正順序と注意。保存時の`LAYOUT_WILL_FAIL`にも付く |
 
 原因によって返る項目は異なります。`guidance` は2,000文字までで、詳しい一覧は `problems` に入ります。`output` は文字列ではなくJSONオブジェクトなので、もう一度JSONとして読み直す必要はありません。

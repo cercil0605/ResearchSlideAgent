@@ -193,7 +193,7 @@ class Store:
                       if row["kind"] in {"png", "jpg", "jpeg"}}
             feedback = authoring_feedback(self.settings.template, spec, images, sources={
                 sid: {**row, "path": self.root / row["path"]} for sid, row in sources.items()
-            })
+            }, previous_spec=json.loads(p["spec"]) if p["spec"] else None)
             if numbered:
                 feedback["figure_numbers_added"] = numbered
             body = spec.model_dump_json()

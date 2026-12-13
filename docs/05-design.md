@@ -129,6 +129,9 @@ flowchart TD
 | 書式が混ざる段落の `runs`（番号・文字・書式） | 部品名（`part`） |
 
 枠の大きさと入る行数の目安は、`box` の代わりに `slot_capacity` で返します（上の「容量を先に知るには」）。
+`TEXT_OVERFLOW`・`TABLE_OVERFLOW`の検査値と`LAYOUT_WILL_FAIL`の警告には、共通の`fix_example`が付きます。
+説明文も`content_feedback.py`の`OVERFLOW_GUIDANCE`を使い、保存時と生成失敗時で修正の案内が食い違わないようにしています。
+作成側への具体的な指示は配布ルールの`authoring-workflow.md` F02と`canonical-skeleton.md`にあります。
 
 書式が混ざるかどうかは、意味のない属性（`dirty`・`err`・`smtClean`）を除いて比べます。今の正本では、表紙の「著者」の1段落だけが該当します。
 
