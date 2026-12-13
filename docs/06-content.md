@@ -141,6 +141,7 @@ own_researchでも引用省略は`primary_source_id`のPDFから切り抜いた�
 自己研究でもsource_referencesを付けた本文・表・説明図は引用が必要です。保存検査の引用要件は変更せず、
 公開スキーマの説明とエラーに、正しいtarget_id・入れ子のsource・登録した著者年の使い方を示します。
 ルールでは実装上の特徴と利用者への利点のつながり、原文で並列に挙げられた改善対象、観察と著者の解釈の区別を明記しています。
+元表を編集可能な表へ組み直す場合も、引用のlocatorと近くの見出しに元の表番号を残すよう求めています。
 
 PDF から切り抜いた図（`crop_pdf_region`）の図題には、論文の図・表番号が必要です。図題になく、`crop_pdf_region(figure=…)` で切り抜いた図ならその番号を、そうでなければその図の引用 locator（例 `p.5 Fig.7(a)`）の番号を使い、保存時に図題の先頭へ付けて `authoring_feedback.figure_numbers_added` で知らせます。どちらにもなければ `FIGURE_NUMBER_REQUIRED` で保存できません（`figures.py` の `number_captions()`）。利用者が渡した写真には求めません。
 
