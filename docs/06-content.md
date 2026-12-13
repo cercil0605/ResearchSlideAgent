@@ -118,7 +118,7 @@ flowchart TD
 | `COVER_NAME_ORDER` | 登録した著者名より前に所属を示す語がある |
 | `AFFILIATION_ABBREVIATED` | 表紙の所属に「高専」やUniv.等の略記がある。正式名称は推測しない |
 | `CITATION_FORMAT` | 本文・表に著者年や年だけの丸括弧表記がある。年だけの表記には引用でない候補も含む |
-| `SELF_CITATION_REVIEW` | own_researchで、元論文を引用する画像向けcitationがある |
+| `SELF_CITATION_REVIEW` | own_researchで、サーバーの切り抜き記録が元PDFと一致する図に画像向けcitationがある |
 | `SUMMARY_KEY_VISUAL_MISSING` | 研究のまとめに画像・説明図のどちらもない |
 | `PLAN_RESULT_REVIEW` | planの結果節、または概要・まとめのresult本文に数値がある。目標値と実測値を人が区別する |
 
@@ -128,6 +128,7 @@ flowchart TD
 `evidence`は問題の本文・表記で、役割や画像自体がない指摘では空文字です。`deterministic=true`は登録名の前後関係や役割・画像の不在を確定できる場合です。
 語の一致や略称の候補はfalseで返します。語が一致しても主張を正しく保持できた証明にはならず、同義語は一致しないことがあります。
 題名・小見出し・図題は軸や結果の本文照合から除きます。これらの内容指摘は保存を止めません。
+刺激の指摘に使うPDFの読み取りが失敗した場合も、その資料の内容照合だけを省いて保存を続けます。
 新しい役割を省略した既存設計書も保存できますが、stimulusを指定した設計書では各実験の結果より前に本編の実験方法で示す必要があります。
 
 own_researchでも引用省略は`primary_source_id`のPDFから切り抜いた画像だけです。保存時にサーバーの切り抜き記録と照合し、写真や他論文の図には認めません。

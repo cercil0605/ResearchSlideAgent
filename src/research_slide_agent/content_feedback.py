@@ -6,7 +6,6 @@ import json
 import re
 from pathlib import Path
 
-from .files import InputError
 from .paper import inventory
 
 _YEAR_CITATION = re.compile(
@@ -49,7 +48,7 @@ def _paper_texts(spec, sources):
             continue
         try:
             yield "\n".join(inventory(Path(source["path"]).read_bytes())[0])
-        except (InputError, OSError):
+        except Exception:
             # Reading is best effort for this advisory check, never a new save-time rejection.
             continue
 
@@ -86,6 +85,9 @@ def content_warnings(spec, entries, sources):
             for image in slide.image_references:
                 origin = sources.get(image.source_id, {}).get("origin")
                 origin = json.loads(origin) if isinstance(origin, str) else origin
+                if not (origin and origin.get("operation") == "pdf_crop_v1"
+                        and origin.get("source_id") == metadata.primary_source_id):
+                    continue
                 own_citations = [c for c in slide.citations if c.target_id == image.id
                                  and (c.source.source_id == metadata.primary_source_id
                                       or (c.source.source_id == image.source_id and origin
