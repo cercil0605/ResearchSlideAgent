@@ -161,6 +161,55 @@
           "default": "ja",
           "title": "Language",
           "type": "string"
+        },
+        "thesis": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Thesis",
+          "type": "string"
+        },
+        "thesis_terms": {
+          "items": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 20,
+          "title": "Thesis Terms",
+          "type": "array"
+        },
+        "stage": {
+          "default": "completed",
+          "enum": [
+            "completed",
+            "preliminary",
+            "plan"
+          ],
+          "title": "Stage",
+          "type": "string"
+        },
+        "talk_type": {
+          "default": "paper_review",
+          "enum": [
+            "own_research",
+            "paper_review"
+          ],
+          "title": "Talk Type",
+          "type": "string"
+        },
+        "primary_source_id": {
+          "anyOf": [
+            {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Primary Source Id"
         }
       },
       "required": [
@@ -289,8 +338,10 @@
             "method",
             "experiment",
             "metric",
+            "validation",
             "results",
             "discussion",
+            "plan",
             "summary"
           ],
           "title": "Section",
@@ -346,7 +397,9 @@
               "interpretation",
               "achievement",
               "limitation",
-              "future"
+              "future",
+              "stimulus",
+              "example"
             ]
           },
           "title": "Content Map",
@@ -412,6 +465,23 @@
           },
           "title": "Source References",
           "type": "array"
+        },
+        "outcome": {
+          "anyOf": [
+            {
+              "enum": [
+                "match",
+                "mismatch",
+                "partial"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Outcome"
         }
       },
       "required": [

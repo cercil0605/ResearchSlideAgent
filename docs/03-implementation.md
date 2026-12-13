@@ -17,6 +17,7 @@ flowchart TD
     SRV --> PREV[previews.py<br/>完成画像]
     STORE --> MODELS[models.py<br/>設計書の型]
     STORE --> PROTO
+    PROTO --> CONTENT[content_feedback.py<br/>本文照合の指摘]
     WORKER[worker.py<br/>ジョブ実行] --> STORE
     WORKER --> ENGINE[engine.py<br/>生成・画像化・部分修正]
     ENGINE --> PROTO[prototypes.py<br/>見本ページの複製・検査]
@@ -39,7 +40,7 @@ flowchart TD
 | `read_source` | `files.py` の `extract()` |
 | `render_pdf_page` / `crop_pdf_region` | `pdf_assets.py` の `render_page()`。`figure=` のときは `paper.py` の `find_figure()` で範囲を決める |
 | `save_slide_spec` | `models.py` の型チェック → `store.py` の `save_spec()`（`figures.py` の `number_captions()` が切り抜き図の図題へ図番号を付ける。番号は切り抜きの記録、引用 locator の順に探し、なければ `FIGURE_NUMBER_REQUIRED`）→ `prototypes.py` の `authoring_feedback()` → `round_trips.py` の `compact_feedback()` で確認が必要なページだけにする |
-| `patch_slides` | `round_trips.py` の `merge_slides()` で差し替え・追加・削除 → `store.py` の `save_spec()`。指摘は `compact_feedback()` で変えたページだけ |
+| `patch_slides` | `round_trips.py` の `merge_slides()` で差し替え・追加・削除 → `store.py` の `save_spec()`。`compact_feedback()` は変更ページと節をまたぐ内容指摘を返す |
 | `enqueue_generation` / `retry_job` | `store.py` の `enqueue()` / `retry()`。`wait` のときは `round_trips.py` の `wait_for()` で完成を待ち、`server.py` の `overview_sheets()` で一覧画像を作る |
 | ジョブの実行 | `worker.py` の `process_one()` → `engine.py` の `generate()` → `prototypes.py` の `generate_prototypes()` |
 | `get_job` / `get_preview` | `server.py` の `links()`（保存されたJSON文字列を `output` オブジェクトに戻す） |
@@ -75,6 +76,11 @@ flowchart TB
 local は `cli.py` の `run_local()` が、入口と worker を1つのプロセスで起動します。
 
 保存時の `authoring_feedback()` は登録済み画像のパスも受け取り、生成と同じ `build_slide()` で配置を試します。枠・表・図の検査失敗は `engine.py` の `LayoutError.problems` に集めます。生成時は `generate_prototypes()` がページ番号を付け、`worker.py` の `process_one()` が `output.problems` に保存します。データベース内の `output` は従来どおりJSON文字列です。
+
+`models.py`の`required_content_roles()`が発表段階ごとの必須役割を決めます。example・stimulusは推奨として分け、既存の設計書も受け付けます。
+`content_feedback.py`の`content_warnings()`は本文・表、登録した著者、参照したPDFの本文を照合します。
+PDF本文は`paper.py`の`inventory()`から取得し、読めない場合は刺激の有無を推測しません。
+`store.py`の`save_spec()`は`primary_source_id`がこの作業場所のPDFであることと、引用を省いた自己研究画像の切り抜き元を検査します。
 
 ## なぜこうしたか
 

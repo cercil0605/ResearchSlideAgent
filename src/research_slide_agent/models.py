@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -13,12 +13,24 @@ RESEARCH_CONTENT_ROLES = {
     "background": {"problem", "context"},
     "related": {"purpose", "approach", "result", "gap"},
     "objective": {"purpose", "approach", "novelty"},
-    "method": {"input", "process", "output"},
-    "experiment": {"purpose", "conditions"},
+    "method": {"input", "process", "output", "example"},
+    "experiment": {"purpose", "conditions", "stimulus"},
     "results": {"result"},
     "discussion": {"achievement", "interpretation", "limitation"},
     "summary": {"purpose", "approach", "result", "future"},
 }
+# New explanatory roles produce advice, preserving specs authored before their introduction.
+ADVISORY_CONTENT_ROLES = {"example", "stimulus"}
+
+
+def required_content_roles(stage="completed"):
+    return {
+        section: roles - ADVISORY_CONTENT_ROLES - (
+            {"result"} if stage == "plan" and section in {"overview", "summary"} else set()
+        )
+        for section, roles in RESEARCH_CONTENT_ROLES.items()
+        if stage != "plan" or section not in {"results", "discussion"}
+    }
 
 
 class Model(BaseModel):
@@ -114,7 +126,7 @@ class Slide(Model):
     prototype_id: str = Field(min_length=1, max_length=80)
     section: Literal[
         "cover", "overview", "example", "background", "related", "objective", "method",
-        "experiment", "metric", "results", "discussion", "summary",
+        "experiment", "metric", "validation", "results", "discussion", "plan", "summary",
     ]
     part: Literal["main", "appendix"] = "main"
     composition: Literal["canonical", "text_visual", "table_visual", "two_images"] = "canonical"
@@ -122,6 +134,7 @@ class Slide(Model):
     content_map: dict[Literal[
         "purpose", "approach", "novelty", "problem", "context", "gap", "input", "process", "output",
         "conditions", "metric", "result", "interpretation", "achievement", "limitation", "future",
+        "stimulus", "example",
     ], list[str]] = Field(default_factory=dict)
     replacements: dict[str, list[PrototypeParagraph]] = Field(default_factory=dict)
     title: str = Field(min_length=1, max_length=180)
@@ -130,6 +143,7 @@ class Slide(Model):
     image_references: list[ImageRef] = Field(default_factory=list, max_length=2)
     citations: list[Citation] = Field(default_factory=list, max_length=12)
     source_references: list[SourceRef] = Field(default_factory=list)
+    outcome: Literal["match", "mismatch", "partial"] | None = None
 
     @model_validator(mode="after")
     def check_ids(self):
@@ -170,15 +184,10 @@ class Slide(Model):
                 paragraphs = self.replacements.get(slot, [])
                 if not any(p.text or any(r.text for r in p.runs) for p in paragraphs):
                     raise ValueError(f"Content role {role} must point to populated content: {slot}")
-        if self.source_references and not self.citations:
-            raise ValueError("Slide source references require citations")
         refs = {r.source_id for r in self.source_references}
         refs |= {i.source_id for i in self.image_references}
         if not {c.source.source_id for c in self.citations}.issubset(refs):
             raise ValueError("Citation must reference a declared uploaded source")
-        for image in self.image_references:
-            if not any(c.target_id == image.id for c in self.citations):
-                raise ValueError("Each image requires a citation targeting its image ID")
         for target, visual in {"diagram": self.diagram_spec, "table": self.table_spec}.items():
             if refs and visual and not any(c.target_id == target for c in self.citations):
                 raise ValueError("Sourced visual requires a citation")
@@ -191,6 +200,11 @@ class Metadata(Model):
     purpose: str = Field(min_length=1, max_length=500)
     duration_minutes: int = Field(ge=1, le=180)
     language: str = "ja"
+    thesis: str = Field(default="", max_length=200)
+    thesis_terms: list[Annotated[str, Field(min_length=1, max_length=200)]] = Field(default_factory=list, max_length=20)
+    stage: Literal["completed", "preliminary", "plan"] = "completed"
+    talk_type: Literal["own_research", "paper_review"] = "paper_review"
+    primary_source_id: str | None = Field(default=None, min_length=1, max_length=100)
 
 
 class SlideSpec(Model):
@@ -204,6 +218,17 @@ class SlideSpec(Model):
 
     @model_validator(mode="after")
     def check_order(self):
+        metadata = self.presentation_metadata
+        own_source = metadata.primary_source_id if metadata.talk_type == "own_research" else None
+        for slide in self.slides:
+            if slide.source_references and not slide.citations and not (
+                own_source and slide.image_references
+                and all(ref.source_id == own_source for ref in slide.source_references)
+            ):
+                raise ValueError("Slide source references require citations")
+            for image in slide.image_references:
+                if not own_source and not any(c.target_id == image.id for c in slide.citations):
+                    raise ValueError("Each image requires a citation targeting its image ID")
         if len({s.slide_id for s in self.slides}) != len(self.slides):
             raise ValueError("Duplicate slide ID")
         if sorted(s.slide_order for s in self.slides) != list(range(1, len(self.slides) + 1)):
@@ -217,9 +242,11 @@ class SlideSpec(Model):
             main = [s.section for s in ordered if s.part == "main"]
             required = {"cover", "overview", "background", "related", "objective", "method",
                         "experiment", "results", "discussion", "summary"}
+            if metadata.stage == "plan":
+                required -= {"results", "discussion"}
             if not required.issubset(main):
                 raise ValueError("Research main presentation needs all research sections")
-            if not any(s.section == "results" and s.part == "main" and
+            if metadata.stage != "plan" and not any(s.section == "results" and s.part == "main" and
                        (s.diagram_spec or s.table_spec or s.image_references) for s in ordered):
                 raise ValueError("Research main presentation needs a result figure or table")
             if main[:2] != ["cover", "overview"] or main.count("cover") != 1 or main.count("overview") != 1:
@@ -235,7 +262,7 @@ class SlideSpec(Model):
         main = [s for s in ordered if s.part == "main"]
         ranks = {name: i for i, name in enumerate([
             "cover", "overview", "background", "related", "objective", "method", "experiment",
-            "metric", "results", "discussion", "summary",
+            "metric", "validation", "results", "discussion", "plan", "summary",
         ])}
         previous = 0
         for slide in main:
@@ -250,7 +277,18 @@ class SlideSpec(Model):
         for slide in main:
             if slide.section != "cover" and (not slide.paper_section or not slide.content_map):
                 raise ValueError("Research pages need a paper_section and content_map tied to displayed content")
-        for section, roles in RESEARCH_CONTENT_ROLES.items():
+        # Once stimulus mapping is used, keep it before the results of each experiment cycle.
+        if any("stimulus" in s.content_map for s in ordered):
+            seen_stimulus, after_results = False, False
+            for slide in main:
+                if slide.section == "experiment" and after_results:
+                    seen_stimulus, after_results = False, False
+                seen_stimulus |= slide.section == "experiment" and "stimulus" in slide.content_map
+                if slide.section == "results":
+                    if not seen_stimulus:
+                        raise ValueError("Research stimulus must precede results in each experiment")
+                    after_results = True
+        for section, roles in required_content_roles(self.presentation_metadata.stage).items():
             present = {role for s in main if s.section == section for role in s.content_map}
             if roles - present:
                 raise ValueError(f"Missing {section} content roles: {', '.join(sorted(roles - present))}")

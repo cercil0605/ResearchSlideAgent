@@ -272,7 +272,8 @@ def make_mcp(store, settings, auth):
     ) -> dict[str, Any]:
         """Change only some slides of the saved spec in one call: slides replaces a slide with the same
         slide_id or inserts a new one; its slide_order is the final position. remove_slide_ids deletes.
-        Order is renumbered from 1. Feedback covers the changed slides. Creates a new immutable version.
+        Order is renumbered from 1. Feedback covers changed slides and cross-page content warnings.
+        Creates a new immutable version.
         """
         spec, changed = merge_slides(store.project(owner_of(ctx), presentation_id)["spec"], slides or [],
                                      remove_slide_ids or [], expected_version)

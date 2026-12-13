@@ -151,7 +151,7 @@ flowchart LR
 |---|---|---|
 | （一覧は `enqueue_generation` の返事に入っている） | `previews.py` の `preview_image()`。worker が `engine.py` の `render()`（LibreOffice）で作った画像を6枚ずつまとめる | 全ページの一覧画像 |
 | `get_slide_preview("job1", page=7)` | 同上 | 7枚目の画像。一覧で判断できないページだけ |
-| `patch_slides(slides=[7枚目])` | `round_trips.py` の `merge_slides()` → `store.py` の `save_spec()` | 新しい版と、7枚目への指摘だけ |
+| `patch_slides(slides=[7枚目])` | `round_trips.py` の `merge_slides()` → `store.py` の `save_spec()` | 新しい版と、7枚目への指摘。軸・結果・具体例・刺激の指摘は関連する他ページも返す |
 
 AI は画像を見て、読めない文字や説明不足を探し（手順 F07）、直すなら③へ戻ります。終わったら `get_job` の `local_path` をあなたに伝えます（`server.py` の `export_local()` が出力フォルダへコピー済み）。
 

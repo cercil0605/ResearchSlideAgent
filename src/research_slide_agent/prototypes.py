@@ -21,7 +21,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from lxml import etree as E
 from pptx import Presentation
 
-from .models import RESEARCH_CONTENT_ROLES, PrototypeParagraph
+from .models import ADVISORY_CONTENT_ROLES, RESEARCH_CONTENT_ROLES, PrototypeParagraph, required_content_roles
 from .rules import authoring_context
 
 NS = {
@@ -136,7 +136,7 @@ def trivial_diagram(diagram):
             and not any(node.kind == "decision" for node in diagram.nodes))
 
 
-def authoring_feedback(template, spec, images=None):
+def authoring_feedback(template, spec, images=None, *, sources=None):
     """Expose inherited headings and actual visual capacity; do not claim semantic review.
     With images (source_id -> path), every page is also laid out as generation would, so
     fit_problems lists every overflow before a job is queued."""
@@ -168,7 +168,8 @@ def authoring_feedback(template, spec, images=None):
                     for s in entry["slots"] if s["kind"] == "heading" and s["name"] not in item.replacements
                 ]}
         if spec.purpose_mode == "research":
-            expected = RESEARCH_CONTENT_ROLES.get(item.section, set())
+            expected = (required_content_roles(spec.presentation_metadata.stage).get(item.section, set())
+                        | (RESEARCH_CONTENT_ROLES.get(item.section, set()) & ADVISORY_CONTENT_ROLES))
             page["missing_page_roles"] = sorted(expected - item.content_map.keys())
             targets = {}
             for role, slots in item.content_map.items():
@@ -226,6 +227,9 @@ def authoring_feedback(template, spec, images=None):
                                  "guidance": f"Compare with {previous.slide_id}: a matching adjacent table has only one row. "
                                              "Review a combined table and wording that preserves the facts before splitting. "
                                              "This warning does not establish that the combined table fits."})
+    from .content_feedback import content_warnings
+
+    warnings.extend(content_warnings(spec, entries, sources or {}))
     return {"pages": pages, "warnings": warnings, "content_review": "not_performed",
             "visual_review": "not_performed"}
 

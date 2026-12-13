@@ -29,6 +29,13 @@
 同じ節で複数ページを使える。exampleは手法の途中、metricは実験の後に置く。
 複数実験では実験→指標→結果→考察を繰り返せる。本編の後に補足を置く。
 
+`presentation_metadata.stage`はcompleted（既定）／preliminary／plan。planでは結果・考察の節と、概要・まとめのresult役割を必須にしない。
+completedとpreliminaryは従来の必須内容を維持する。validation（動作確認）は実験・指標の後、plan（今後の計画）はまとめの前に置ける。
+手法のexample、実験のstimulus役割は推奨で、省略しても保存できる。stimulusを指定すると、各実験の結果より前の実験方法に必要になる。
+`thesis`と`thesis_terms`は軸の照合用、結果ページの`outcome`はmatch／mismatch／partial。どれも省略可能。
+元論文の識別には省略可能な`primary_source_id`を使う。軸の根拠のページは既存のsource_referencesに記す。
+まとめはsection=summaryのままoverview見本を使い、小見出しを目的・方法・結果と今後の課題などへ差し替えてキー画像を再掲する。
+
 cover以外の本編には`paper_section`（論文の節・小節）と`content_map`を指定する。
 表示タイトルはsectionに対応する発表の構成名（概要・研究背景・関連研究・研究目的・提案手法・実験方法・実験結果・考察・まとめ）を残す。
 複数枚ある節は「構成名：具体的な題材」とする。exampleは提案手法、metricは実験方法に含め、補足は「補足：題材」。
@@ -68,6 +75,8 @@ get_template_info.required_content_rolesを満たすか検査する。metricはe
 | two_images | 左の図領域へ原図2点を順番に並べ、右の本文欄で説明。図題には両方のcaptionを含める |
 
 各image_referencesのIDをtarget_idに指定したcitationsが必要。原図2点でも両方の引用を指定する。画像・元PDFの引用、著者・年も検査する。2点とも元バイト列と比率を保ち、個別の関係IDで埋め込む。
+ただし`presentation_metadata.talk_type=own_research`かつ`primary_source_id`を指定した場合、その元PDFの切り抜き図だけは
+画像向けcitationを省略し、図番号だけを示す。保存時に切り抜きの由来を照合する。他資料の画像は引き続きcitationが必要。
 1.3の表は1～3列。正本の見出し15pt／本文16pt、揃え、余白、罫線を保ち、必要な行を複製する。
 列幅はサーバーが本文領域へ配分し、長いセルには行高を確保する。4部位などを同じ表に載せられるが、
 行数・文字量が本文領域を超える場合はTABLE_OVERFLOW。欄を広げたり小図にした後も収まらなければ、意味単位で分割する。
@@ -79,7 +88,7 @@ content_review/visual_reviewはnot_performedのまま。対応付けの存在は
 ## 入力と図表制約
 
 `section`を説明上の役割、`prototype_id`を表示見本として別々に指定する。
-sectionはcover/overview/example/background/related/objective/method/experiment/metric/results/discussion/summary。
+sectionはcover/overview/example/background/related/objective/method/experiment/metric/validation/results/discussion/plan/summary。
 `part`はmain（既定）またはappendix。補足の後に本編へ戻らない。
 研究の本編の節順は上記のとおり。具体例は手法内に、図付きの指標は実験説明より後に置く。複数実験の方法・結果・考察の反復も可能。
 
@@ -156,7 +165,7 @@ edgesなしは指定順の独立した要素を並べる。順序や集約があ
 
 ノードや接続ラベルのTEXT_OVERFLOWでは、意味を保って短くするか図を分割する。文字を途中で切らない。
 データグラフの見本は正本にないため、chart_specは受け付けない。未対応の手法を自動で画像化して回避しない。
-元画像はcanonical/text_visual/table_visualで1点、two_imagesで2点。各captionを図題へ指定し、各画像IDへのcitationsの表記も適切な欄へ含める。
+元画像はcanonical/text_visual/table_visualで1点、two_imagesで2点。各captionを図題へ指定し、上記の自己研究の例外以外は各画像IDへのcitationsの表記も適切な欄へ含める。
 
 PPTX生成と構造検査の成功でcompletedになる。`get_job.download_url` を提示する。
 保存時のauthoring_feedbackには、ページの役割・引継ぎ見出し・図の有無・図枠寸法と警告が含まれる。

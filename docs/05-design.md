@@ -56,6 +56,10 @@ AI は設計書でこう指定します。
 - 図・表：`diagram_spec`（箱と矢印の説明図）、`table_spec`（表）、`image_references`（論文から切り抜いた図）
 - `composition`：`method` だけ、本文と図の配分を3通りから選べる（文章＋小図、表＋図、図2枚）
 
+節と見本は別に選べます。まとめの節でも`overview`の見本を使い、3つの小見出しを差し替えられます。
+`SUMMARY_KEY_VISUAL_MISSING`は、研究のまとめに画像も説明図もない場合の指摘です。
+この検査の追加による正本PPTX・対応表・書式版の変更はありません。
+
 ## 生成の手順
 
 ```mermaid
@@ -107,6 +111,9 @@ flowchart TD
 ## AI に見せるテンプレート情報
 
 `get_template_info` は、対応表から AI が設計書に書けるものだけを返します（`llm_view.py` の `compact_template_info()`）。
+
+`required_content_roles`はcompleted・preliminaryの必須役割、`required_content_roles_by_stage.plan`はplanの必須役割です。
+`advisory_content_roles`は手法のexampleと実験のstimulusを返します（`engine.py`の`template_info()`）。
 
 | 返す | 返さない |
 |---|---|
