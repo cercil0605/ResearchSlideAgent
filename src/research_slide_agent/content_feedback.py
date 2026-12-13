@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from pathlib import Path
 
 from .models import TableCell
@@ -17,7 +18,16 @@ _YEAR_CITATION = re.compile(
 _STIMULUS = re.compile(r"問い|指示|質問項目|刺激|教示|プロンプト|\b(?:stimuli|stimulus|instructions?|questionnaire|prompts?)\b",
                        re.IGNORECASE)
 _ABBREVIATION = re.compile(r"[^\s　、,;；]*高専|\b(?:Univ|Inst|Dept)\.", re.IGNORECASE)
-CROSS_PAGE_WARNINGS = {"THESIS_THREAD_REVIEW", "UNEXPECTED_RESULT_DROPPED", "METHOD_EXAMPLE_MISSING", "STIMULUS_MISSING"}
+CROSS_PAGE_WARNINGS = {"THESIS_THREAD_REVIEW", "UNEXPECTED_RESULT_DROPPED", "METHOD_EXAMPLE_MISSING",
+                       "STIMULUS_MISSING", "CONTENT_DROPPED_ON_FIX"}
+
+OVERFLOW_GUIDANCE = (
+    "1. スライドを分ける（結果・考察なら2枚に分ける）。"
+    "2. 図や表を読める範囲で縮める・並べ替える。"
+    "3. 意味を変えずに言い回しを短くする。"
+    "結果の条件ごとの差、否定的・予想外の結果、限界、今後の課題、研究の軸の文を削ったり、"
+    "「改善した」などに丸めたりしてはいけない。"
+)
 
 
 def _text(paragraphs):
@@ -37,6 +47,45 @@ def _body(slide, entries):
 def _warning(code, slide, slot, evidence, fix_example, *, deterministic=False):
     return {"code": code, "slide_id": slide.slide_id, "slot": slot, "evidence": evidence,
             "fix_example": fix_example, "deterministic": deterministic}
+
+
+def _normalized_content(text):
+    # Ignore typography, not words, numbers or polarity: similarity can hide lost qualifications.
+    text = "".join(c for c in unicodedata.normalize("NFKC", text).casefold() if not c.isspace())
+    text = re.sub(r"(?<!\d)[.,]|[.,](?!\d)", "", text)
+    return text.translate(str.maketrans("", "", "。、!?;:「」『』“”\"()[]【】・•"))
+
+
+def dropped_content_warnings(previous, spec, entries):
+    """Report absent sentences, not semantic loss; the previous saved JSON may use an older schema."""
+    if not previous:
+        return []
+    current = "\n".join(text for slide in spec.slides for text in _body(slide, entries).values())
+    current = _normalized_content(current)
+    warnings = []
+    for slide in sorted(previous["slides"], key=lambda s: s["slide_order"]):
+        if slide["section"] not in {"results", "discussion", "summary"}:
+            continue
+        entry = entries.get(slide.get("prototype_id"), {})
+        excluded = {"図題", entry.get("figure", {}).get("label")}
+        slots = {s["name"] for s in entry.get("slots", []) if s["kind"] == "content"} - excluded
+        texts = [(slot, p.get("text") or "".join(r["text"] for r in p.get("runs", [])))
+                 for slot, paragraphs in slide.get("replacements", {}).items() if slot in slots
+                 for p in paragraphs]
+        table = slide.get("table_spec")
+        if table:
+            texts.extend(("table", cell if isinstance(cell, str) else
+                          cell.get("text") or "".join(r["text"] for r in cell.get("runs", [])))
+                         for row in [table["columns"], *table["rows"]] for cell in row)
+        for slot, text in texts:
+            for sentence in re.split(r"(?<=[。！？])|(?<=[.!?])\s+|\n", text):
+                normalized = _normalized_content(sentence)
+                if normalized and normalized not in current:
+                    warnings.append({"code": "CONTENT_DROPPED_ON_FIX", "slide_id": slide["slide_id"],
+                                     "slot": slot, "evidence": sentence.strip(), "deterministic": True,
+                                     "fix_example": "直前の版の文が本文・表に見つかりません。移動・言い換え先を確認し、"
+                                                    "失われた主張は戻してください。" + OVERFLOW_GUIDANCE})
+    return warnings
 
 
 def _paper_texts(spec, sources):

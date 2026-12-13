@@ -81,6 +81,9 @@ local は `cli.py` の `run_local()` が、入口と worker を1つのプロセ�
 `content_feedback.py`の`content_warnings()`は本文・表、登録した著者、参照したPDFの本文を照合します。
 PDF本文は`paper.py`の`inventory()`から取得し、読めない場合は刺激の有無を推測しません。
 `store.py`の`save_spec()`は`primary_source_id`がこの作業場所のPDFであることと、引用を省いた自己研究画像の切り抜き元を検査します。
+同じトランザクション内で直前の保存JSONを`authoring_feedback(previous_spec=...)`へ渡し、
+`content_feedback.py`の`dropped_content_warnings()`が本文・表の文を比較します。
+全体保存と部分更新で共通の処理です。`round_trips.py`の`compact_feedback()`は、削除済みページの内容消失警告も残します。
 
 素材の確認リストは`models.py`の`AuthorRequest`です。`SlideSpec.missing_author_requests()`が未入手だけを選び、その版のページ番号を付けます。
 `worker.py`の`process_one()`が生成完了のoutputへ、`prototypes.py`の`generate_prototypes()`が生成報告へ同じ一覧を入れます。

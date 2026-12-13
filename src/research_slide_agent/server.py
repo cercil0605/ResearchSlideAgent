@@ -281,6 +281,7 @@ def make_mcp(store, settings, auth):
         changed slides with patch_slides. Feedback lists only pages that need attention (detail=True adds
         every page's content_evidence). Read authoring_feedback.pages[].fit_problems and revise every
         reported slot before generation; never truncate content to fit slots.
+        CONTENT_DROPPED_ON_FIX identifies sentences absent since the previous save, with their original slide_id.
         """
         result = store.save_spec(owner_of(ctx), presentation_id, spec, expected_version)
         return {**result, "authoring_feedback": compact_feedback(result["authoring_feedback"], detail=detail)}
@@ -293,7 +294,8 @@ def make_mcp(store, settings, auth):
     ) -> dict[str, Any]:
         """Change only some slides of the saved spec in one call: slides replaces a slide with the same
         slide_id or inserts a new one; its slide_order is the final position. remove_slide_ids deletes.
-        Order is renumbered from 1. Feedback covers changed slides and cross-page content warnings.
+        Order is renumbered from 1. Feedback covers changed slides and cross-page content warnings,
+        including CONTENT_DROPPED_ON_FIX for sentences from deleted slides.
         author_requests replaces the checklist; an empty list clears it. Creates a new immutable version.
         """
         spec, changed = merge_slides(store.project(owner_of(ctx), presentation_id)["spec"], slides or [],

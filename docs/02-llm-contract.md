@@ -61,6 +61,9 @@ flowchart LR
 `full_width_chars_per_line_by_columns`の4・5列は均等な文字量での目安です。実際の幅は各列の見出し・最長セルの文字量で変わり、折り返すと入る行数も減ります。
 
 保存時の `authoring_feedback.pages[].fit_problems` と生成失敗時の `get_job.output.problems` を読んで修正します。後者は各項目に `page` と `slide_id` も付きます。詳しい量の読み方は [09](09-troubleshoot.md)。
+`TEXT_OVERFLOW`・`TABLE_OVERFLOW`の項目と`LAYOUT_WILL_FAIL`の警告には、内容を保持する修正順序を示す`fix_example`も付きます。
+保存し直したときの`CONTENT_DROPPED_ON_FIX`は、元の`slide_id`・`slot`と見つからない文を`evidence`に返します。
+削除済みスライドの警告も`patch_slides`の返事に含みます。保存は止めません。照合範囲と限界は[06](06-content.md)を参照してください。
 
 `get_job.output` と `get_preview.job.output` は **JSONオブジェクトまたは `null`** です。以前のJSON文字列から変わったため、クライアント側での再デコードは不要です。
 

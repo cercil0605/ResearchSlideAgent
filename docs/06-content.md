@@ -117,6 +117,7 @@ flowchart TD
 | `LAYOUT_WILL_FAIL` | このまま生成すると配置の検査で失敗する。`pages[].fit_problems` の各項目を直す |
 | `THESIS_THREAD_REVIEW` | thesisかthesis_termsの語が、関連研究・目的・まとめのいずれかの本文にない |
 | `UNEXPECTED_RESULT_DROPPED` | mismatch・partialの結果本文から抽出した語が、概要かまとめの本文にない |
+| `CONTENT_DROPPED_ON_FIX` | 直前の版の結果・考察・まとめにあった文が、新しい版の本文・表に見つからない |
 | `METHOD_EXAMPLE_MISSING` | 手法の節全体（example節を含む）にexampleの対応付けがない |
 | `STIMULUS_MISSING` | 参照PDFに問い・指示などの語があるのに、本編の実験にstimulusの対応付けがない |
 | `COVER_NAME_ORDER` | 登録した著者名より前に所属を示す語がある |
@@ -143,6 +144,16 @@ PDF から切り抜いた図（`crop_pdf_region`）の図題には、論文の�
 
 ほかに、見出し枠に見本の文字が残っているページ（`inherited_headings`）と、研究発表で各ページに必要な役割のうち足りないもの（`missing_page_roles`）も返します。
 `patch_slides`でも、軸・想定外の結果・具体例・刺激に関する節をまたぐ指摘は、変更していないページを含めて返します。
+
+保存し直しでは、直前に保存した版の`results`・`discussion`・`summary`（まとめに当たる節）の本文段落と表セルを比較します。
+箇条書きや文が新しい版のどのスライドの本文・表にも見つからなければ、`CONTENT_DROPPED_ON_FIX`を返します。
+`slide_id`と`slot`は元の掲載先で、削除済みスライドも対象です。`evidence`には消えた文を返します。
+段落内は日本語の句点等と英語の文末記号の後の空白、改行で区切ります。表はセルごとに比較します。
+全スライドを照合するので移動・分割・結合を許容し、全半角・大文字小文字・空白・句読点等の表記差を除いて比較します。
+数値の小数点・符号・割合記号は保持します。題名・小見出し・図題・ノートは本文の代わりにしません。
+意味を変える推測やLLMは使いません。`deterministic=true`は正規化した文字列の不在を示し、主張の消失を確定するものではありません。
+同義語への言い換えなど、文字列が変わる修正でも警告が出るため、新しい掲載先と主張を照合する必要があります。
+初回保存では比較せず、保存を拒否した版は比較元にしません（`store.py`の`save_spec()`、`content_feedback.py`の`dropped_content_warnings()`）。
 
 未入手の素材や著者の確認事項は、設計書の`author_requests`へ保存できます。対象は現在あるslide_idで、item・reasonとstatusを持ちます。
 生成完了時の`output.missing_author_requests`と生成報告には、missingの項目だけが対象ページ番号付きで返ります。確認リストだけのpatchも可能です。
