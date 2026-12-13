@@ -2,6 +2,14 @@
 
 「動く」と言える範囲です。新しく確かめたら、日付と方法を書き足してください。
 
+## 引用の案内と再試行の修正（2026-12-14）
+
+- macOS・Python 3.13で`ruff check src tests scripts/render_spec.py`が成功、`pytest -q`は394件合格・2件skip（29.33秒）、依存の非推奨警告1件。skipはLibreOfficeとuvのPATHに依存する既存の確認です。
+- `test_citation_guidance.py`は、出典のある表・説明図・本文の引用省略を引き続き拒否し、エラーで示したtarget_idと著者年を補うと受理することを確認します。PDF向け引用で自作扱いへの変更を勧めないことも検査します。
+- `test_read_paper.py`はpart 1の`citation_setup`を著者年の登録前後で確認します。未登録なら不足情報と登録操作を返し、登録後はその値の引用例を返すことを検査します。
+- 公開スキーマは説明文だけを追加し、型・必須条件・引用省略の範囲は変更していません。`test_package.py`でモデルとの一致を検査しています。
+- Dockerのテスト実行と`docker info`が応答しないため、この修正のDocker内での再実行は未完了です。再起動は行わず評価担当へ相談しています。第2巡の盲検評価による品質・往復・時間の確認も未実施です。
+
 ## 初回生成と日本語PDFの修正（2026-12-13）
 
 - 更新したDockerfileをビルドし、Python 3.12・`RSA_ENV=development`・`uv sync --frozen --no-editable`で`ruff check src tests scripts/render_spec.py`が成功、`pytest -q`は392件合格・skipなし（43.20秒）。依存の非推奨警告1件。Makefileにlintターゲットはありません。

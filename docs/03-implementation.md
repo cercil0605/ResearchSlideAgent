@@ -80,6 +80,7 @@ local は `cli.py` の `run_local()` が、入口と worker を1つのプロセ�
 `models.py`の`required_content_roles()`が発表段階ごとの必須役割を決めます。example・stimulusは推奨として分け、既存の設計書も受け付けます。
 `content_feedback.py`の`content_warnings()`は本文・表、登録した著者、参照したPDFの本文を照合します。
 PDF本文は`paper.py`の`inventory()`から取得し、読めない場合は刺激の有無を推測しません。
+`server.py`の`read_paper()`はpart 1に`citation_setup`を付けます。本文のキャッシュとは別に毎回登録情報を読むので、`set_source_metadata`後は更新した著者・年が返ります。
 `store.py`の`save_spec()`は`primary_source_id`がこの作業場所のPDFであることと、引用を省いた自己研究画像の切り抜き元を検査します。
 
 素材の確認リストは`models.py`の`AuthorRequest`です。`SlideSpec.missing_author_requests()`が未入手だけを選び、その版のページ番号を付けます。

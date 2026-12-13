@@ -43,10 +43,11 @@ class SourceRef(Model):
 
 
 class Citation(Model):
-    source: SourceRef
+    source: SourceRef = Field(description="Nested source_id and locator; use the registered parent PDF for crops.")
     author: str | None = Field(default=None, min_length=1, max_length=80)
     year: int | None = Field(default=None, ge=1800, le=2200)
-    target_id: str
+    target_id: str = Field(description="ImageRef.id for an image, 'table' for a table, 'diagram' for a diagram, "
+                          "or the populated replacement slot name for text. Never the slide_id.")
     attribution: Literal["筆者撮影", "筆者作成", "筆者提供"] | None = None
 
     @model_validator(mode="after")
@@ -55,7 +56,9 @@ class Citation(Model):
             if self.author is not None or self.year is not None:
                 raise ValueError("Self attribution uses attribution instead of author/year")
         elif self.author is None or self.year is None:
-            raise ValueError("Citations require verified author/year or self attribution")
+            raise ValueError("Citations require verified author/year for PDF, table, diagram or text. "
+                             "Use set_source_metadata on the parent PDF; self attribution is only for "
+                             "confirmed user photos/screens, never PDF content.")
         return self
 
     @property
@@ -138,7 +141,9 @@ def cell_text(cell):
 
 
 class Table(Model):
-    columns: list[str | TableCell] = Field(min_length=1, max_length=6)
+    columns: list[str | TableCell] = Field(min_length=1, max_length=6,
+                                         description="Column headings. The key is columns, not headers. "
+                                         "Generation supports up to 5 columns.")
     rows: list[list[str | TableCell]] = Field(min_length=1, max_length=12)
 
     @model_validator(mode="after")
@@ -186,7 +191,8 @@ class Slide(Model):
             raise ValueError("Duplicate or reserved block IDs")
         targets = {*ids, *self.replacements, "diagram", "table"}
         if any(c.target_id not in targets for c in self.citations):
-            raise ValueError("Citation target does not exist")
+            raise ValueError("Citation target does not exist: use image_references[].id, table, diagram "
+                             "or a replacement slot name, never slide_id")
         if (
             sum(x is not None for x in [self.diagram_spec, self.table_spec])
             + bool(self.image_references)
@@ -226,7 +232,9 @@ class Slide(Model):
             raise ValueError("Citation must reference a declared uploaded source")
         for target, visual in {"diagram": self.diagram_spec, "table": self.table_spec}.items():
             if refs and visual and not any(c.target_id == target for c in self.citations):
-                raise ValueError("Sourced visual requires a citation")
+                raise ValueError(f"Sourced visual requires a citation: {self.slide_id}, target_id='{target}'. "
+                                 "Include nested source={source_id,locator} and registered author/year. "
+                                 "own_research exempts cropped images only, not tables/diagrams.")
         return self
 
 
@@ -273,7 +281,9 @@ class SlideSpec(Model):
                 own_source and slide.image_references
                 and all(ref.source_id == own_source for ref in slide.source_references)
             ):
-                raise ValueError("Slide source references require citations")
+                raise ValueError(f"Slide source references require citations: {slide.slide_id}. "
+                                 "Target a populated body slot with registered author/year. "
+                                 "own_research exempts only images cropped from primary_source_id.")
             for image in slide.image_references:
                 if not own_source and not any(c.target_id == image.id for c in slide.citations):
                     raise ValueError("Each image requires a citation targeting its image ID")

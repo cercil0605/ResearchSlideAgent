@@ -30,6 +30,9 @@ flowchart TD
 | `FIGURE_REGION_UNKNOWN` | 図の範囲を推定できない（表、文字だけのアルゴリズムなど） | `render_pdf_page` で見て page と region を渡す。表は `table_spec` で作る |
 | `PART_INVALID` | `read_paper` か `get_authoring_context` の part が範囲外 | 1 から返事の `parts` までを読む |
 | **設計書** | | |
+| `Sourced visual requires a citation` / `Slide source references require citations` | 表・説明図・本文の引用がない | 元PDFの著者・年を登録し、table・diagram・本文欄名をtarget_idにする。自己研究の画像向け省略を他の対象へ広げない |
+| `Citations require verified author/year` | 引用の著者・年が未指定 | 原文で確認して`set_source_metadata`で登録する。PDFの内容を筆者作成・筆者提供として扱わない |
+| `Citation target does not exist` | 引用の対象IDが違う | 画像はimage_referencesのid、表はtable、説明図はdiagram、本文は欄名。slide_idを使わない |
 | `SPEC_VERSION_CONFLICT` | 版番号が古い | `get_project` で最新の版を見てから保存 |
 | `SOURCE_METADATA_MISMATCH` | 引用の著者・年が登録と違う | `set_source_metadata` で論文どおりに設定 |
 | `SOURCE_ALREADY_REFERENCED` | 使用中の資料の著者・年は変えられない | 正しい資料を登録し直して設計書を直す |

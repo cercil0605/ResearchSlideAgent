@@ -46,7 +46,8 @@
       "additionalProperties": false,
       "properties": {
         "source": {
-          "$ref": "#/$defs/SourceRef"
+          "$ref": "#/$defs/SourceRef",
+          "description": "Nested source_id and locator; use the registered parent PDF for crops."
         },
         "author": {
           "anyOf": [
@@ -77,6 +78,7 @@
           "title": "Year"
         },
         "target_id": {
+          "description": "ImageRef.id for an image, 'table' for a table, 'diagram' for a diagram, or the populated replacement slot name for text. Never the slide_id.",
           "title": "Target Id",
           "type": "string"
         },
@@ -599,6 +601,7 @@
       "additionalProperties": false,
       "properties": {
         "columns": {
+          "description": "Column headings. The key is columns, not headers. Generation supports up to 5 columns.",
           "items": {
             "anyOf": [
               {

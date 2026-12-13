@@ -179,9 +179,10 @@ async def test_tools_read_crop_by_number_and_number_the_caption(settings, tmp_pa
 
     project, _ = await call("create_project")
     pid = project["id"]
-    from research_slide_agent.models import SlideSpec
+    from research_slide_agent.models import Citation, SlideSpec, Table
 
     example = project["input_example"]
+    Table.model_validate(example["table_spec"])
     SlideSpec.model_validate({**example["spec_header"], "purpose_mode": "general",
                              "slides": [{**example["slide"], "slide_order": 1}]})
     source, _ = await call("register_local_file", presentation_id=pid, path=str(inputs / "paper.pdf"),
@@ -189,12 +190,23 @@ async def test_tools_read_crop_by_number_and_number_the_caption(settings, tmp_pa
     sid = source["source_id"]
     read, _ = await call("read_paper", presentation_id=pid, source_id=sid)
     assert read["source_id"] == sid and any(f["id"] == "Fig. 1" for f in read["figures"])
+    setup = read["citation_setup"]
+    assert setup["missing_metadata"] == ([] if known_metadata else ["author", "year"])
+    assert setup["target_ids"]["diagram"] == "diagram" and setup["target_ids"]["table"] == "table"
+    if known_metadata:
+        citation = Citation.model_validate(setup["citation_example"])
+        assert citation.author == "Test" and citation.source.source_id == sid
+    else:
+        assert "citation_example" not in setup and "set_source_metadata" in setup["next_action"]
 
     crop, result = await call("crop_pdf_region", presentation_id=pid, source_id=sid, figure="Figure 1", dpi=72)
     assert crop["figure"] == "Fig. 1" and crop["page"] == 1
     if not known_metadata:
         assert "citations" not in crop["slide_binding"]
         await call("set_source_metadata", presentation_id=pid, source_id=sid, author="Test", year=2026)
+        updated, _ = await call("read_paper", presentation_id=pid, source_id=sid)
+        assert updated["citation_setup"]["missing_metadata"] == []
+        assert Citation.model_validate(updated["citation_setup"]["citation_example"]).year == 2026
         again, result = await call("crop_pdf_region", presentation_id=pid, source_id=sid, figure="Figure 1", dpi=72)
         assert crop["source_id"] == again["source_id"]
         crop = again

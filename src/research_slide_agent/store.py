@@ -163,7 +163,9 @@ class Store:
                     src = sources[citation.source.source_id]
                     if citation.attribution:
                         if src["kind"] not in {"png", "jpg", "jpeg"} or src["origin"]:
-                            raise StateError("Self attribution requires an uploaded user image, not a PDF crop")
+                            raise StateError("Self attribution requires an uploaded user image, not a PDF crop. "
+                                             "Use registered PDF author/year; only own_research images cropped "
+                                             "from primary_source_id can omit their image citation.")
                         if not any(image.id == citation.target_id and image.source_id == citation.source.source_id
                                    for image in slide.image_references):
                             raise StateError("Self attribution must target its uploaded image")
