@@ -1,6 +1,6 @@
 """Whole-paper reading for the LLM: full text in a few parts, plus sections and a figure/table inventory.
 
-Pure pypdf: text positions come from the text visitor, so no extra renderer is needed. Figure regions
+Text positions come from pypdf, or Poppler for CID fonts without a Unicode map. Figure regions
 are estimated from caption positions and the surrounding body text; they are a starting point that
 crop_pdf_region(figure=...) uses directly, and the LLM can still pass an explicit region.
 """
@@ -12,6 +12,8 @@ import io
 import json
 import re
 import statistics
+import subprocess
+import xml.etree.ElementTree as ET
 
 from .files import InputError
 
@@ -87,6 +89,51 @@ def _lines(page):
             continue
         lines.append([x, x + _width(text, size), y, size, text])
     return [tuple(line) for line in lines]
+
+
+def _needs_cmaps(page):
+    resources = page.get("/Resources")
+    fonts = resources.get_object().get("/Font") if resources else None
+    return bool(fonts) and any(font.get_object().get("/Subtype") == "/Type0"
+                               and not font.get_object().get("/ToUnicode")
+                               for font in fonts.get_object().values())
+
+
+def _poppler_pages(data, pages):
+    """Use Adobe CMaps for CID fonts which pypdf cannot map to Unicode."""
+    try:
+        output = subprocess.run(["pdftotext", "-cropbox", "-bbox-layout", "-enc", "UTF-8", "-", "-"],
+                                input=data, capture_output=True, timeout=30, check=True)
+        xml = ET.fromstring(output.stdout)
+        extracted = xml.findall(".//{*}page")
+        if len(extracted) != len(pages):
+            raise ValueError("page count mismatch")
+        texts, page_lines = [], []
+        for page, element in zip(pages, extracted):
+            llx, _, _, ury = map(float, page.cropbox)
+            lines, text = [], []
+            for line in element.findall(".//{*}line"):
+                words = line.findall("{*}word")
+                value = " ".join("".join(word.itertext()) for word in words)
+                if not value.strip():
+                    continue
+                x0, x1, top, bottom = (float(line.attrib[k]) for k in ("xMin", "xMax", "yMin", "yMax"))
+                size = bottom - top
+                lines.append((llx + x0, llx + x1, ury - bottom + size * 0.2, size, value))
+                text.append(value)
+            texts.append("\n".join(text))
+            merged = []
+            for x0, x1, y, size, value in sorted(lines, key=lambda line: (-round(line[2]), line[0])):
+                prior = merged[-1] if merged else None
+                if prior and abs(prior[2] - y) < size * 0.3 and 0 <= x0 - prior[1] < size * 1.5:
+                    merged[-1] = (prior[0], x1, y, size, prior[4] + " " + value)
+                else:
+                    merged.append((x0, x1, y, size, value))
+            page_lines.append(merged)
+        return texts, page_lines
+    except (OSError, subprocess.SubprocessError, ET.ParseError, ValueError, KeyError) as exc:
+        raise InputError("PDF_TEXT_EXTRACTION_FAILED: CID fonts require pdftotext and poppler-data; "
+                         "do not infer text from garbled extraction") from exc
 
 
 def _layout(lines, box):
@@ -215,19 +262,24 @@ def _parse(data: bytes):
         raise InputError("PDF_UNREADABLE") from exc
     if reader.is_encrypted:
         raise InputError("PDF_PAGE_INVALID: encrypted PDF")
+    if not reader.pages:
+        raise InputError("PDF_UNREADABLE: PDF has no pages")
     texts, figures, sections = [], {}, []
-    page_lines = []
-    for page in reader.pages:
-        try:
-            page_lines.append(_lines(page))
-        except Exception:  # noqa: BLE001 - positions are best effort; text still returns
-            page_lines.append([])
+    if any(_needs_cmaps(page) for page in reader.pages):
+        texts, page_lines = _poppler_pages(data, reader.pages)
+    else:
+        page_lines = []
+        for page in reader.pages:
+            texts.append(page.extract_text() or "")
+            try:
+                page_lines.append(_lines(page))
+            except Exception:  # noqa: BLE001 - positions are best effort; text still returns
+                page_lines.append([])
     # Column layout is a property of the paper: a page whose column holds only figures has no body text.
     first = reader.pages[0]
     layout = _layout([line for lines in page_lines for line in lines], [float(v) for v in first.cropbox])
     repeated = _repeated_lines(page_lines)
     for number, page in enumerate(reader.pages, 1):
-        texts.append(page.extract_text() or "")
         try:
             entries = _inventory_page(page, number, page_lines[number - 1], layout, repeated)
         except Exception:  # noqa: BLE001 - inventory is best effort; text still returns
@@ -237,7 +289,7 @@ def _parse(data: bytes):
             # The first punctuated caption wins; an unpunctuated line only fills a gap.
             if prior is None or (entry["_strong"] and not prior["_strong"]):
                 figures[entry["id"]] = entry
-        for line in texts[-1].splitlines():
+        for line in texts[number - 1].splitlines():
             if HEADING.match(line) and len(sections) < 80 and not _caption(line)[0]:
                 sections.append({"title": line.strip()[:80], "page": number})
     ordered = sorted(({k: v for k, v in f.items() if k != "_strong"} for f in figures.values()),

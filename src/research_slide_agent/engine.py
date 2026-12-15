@@ -43,7 +43,7 @@ class Box:
 
 
 def template_info(path: Path):
-    from .models import RESEARCH_CONTENT_ROLES
+    from .models import ADVISORY_CONTENT_ROLES, RESEARCH_CONTENT_ROLES, required_content_roles
     from .prototypes import COMPOSITIONS, capacity_catalog, profile_for
 
     profile = profile_for(path)
@@ -65,7 +65,14 @@ def template_info(path: Path):
                                    "fit_problems for every slot that would not fit."),
             "supported_schema_versions": ["1.3"], "recommended_schema_version": "1.3",
             "compositions": COMPOSITIONS,
-            "required_content_roles": {key: sorted(value) for key, value in RESEARCH_CONTENT_ROLES.items()},
+            "required_content_roles": {key: sorted(value) for key, value in required_content_roles().items()},
+            "advisory_content_roles": {
+                key: sorted(value & ADVISORY_CONTENT_ROLES) for key, value in RESEARCH_CONTENT_ROLES.items()
+                if value & ADVISORY_CONTENT_ROLES
+            },
+            "required_content_roles_by_stage": {
+                "plan": {key: sorted(value) for key, value in required_content_roles("plan").items()},
+            },
             "section_independent_of_prototype": True,
             "visual_prototypes": {
                 "method": "editable diagram or original image with explanatory text; any section in 1.3",
@@ -77,7 +84,8 @@ def template_info(path: Path):
                 "native_connectors": True, "branches_and_merges": True,
                 "max_nodes": 12, "max_stages": 6, "max_parallel_nodes": 4,
                 "forward_adjacent_stages_only": True, "custom_emphasis": False,
-                "fit_policy": "reject overflow; try a suitable composition, simplify repetition, then split the explanation",
+                "fit_policy": "reject overflow; split slides first, then resize/rearrange visuals, "
+                              "then shorten wording without changing claims, conditions or limitations",
             }}
 
 
@@ -90,7 +98,10 @@ def check_fit(text, box, size):
     height = box.h / 12700 - 8
     lines = sum(max(1, math.ceil(units(line) * size / max(width, 1))) for line in text.split("\n"))
     if lines * size * 1.25 > height:
-        raise LayoutError("TEXT_OVERFLOW: shorten content or split the slide; font size was not reduced")
+        from .content_feedback import OVERFLOW_GUIDANCE
+
+        raise LayoutError("TEXT_OVERFLOW: font size was not reduced; " + OVERFLOW_GUIDANCE,
+                          [{"code": "TEXT_OVERFLOW", "fix_example": OVERFLOW_GUIDANCE}])
 
 
 def graph_positions(diagram, box, *, gap=None):

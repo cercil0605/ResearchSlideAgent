@@ -1,10 +1,18 @@
 import io
 import json
+import shutil
 
 import pytest
 from PIL import Image
-from pypdf import PdfWriter
-from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+from pypdf import PdfReader, PdfWriter
+from pypdf.generic import (
+    ArrayObject,
+    DecodedStreamObject,
+    DictionaryObject,
+    NameObject,
+    NumberObject,
+    TextStringObject,
+)
 
 from research_slide_agent import paper
 from research_slide_agent.auth import Auth
@@ -64,6 +72,64 @@ def test_read_paper_returns_text_sections_and_figures():
     assert region["left"] <= 150 / 612 and region["right"] >= 450 / 612
 
 
+def cid_paper(cropped=False):
+    writer = PdfWriter()
+    page = writer.add_blank_page(width=400, height=500)
+    if cropped:
+        page.cropbox.lower_left = (20, 30)
+        page.cropbox.upper_right = (380, 480)
+    info = DictionaryObject({NameObject("/Registry"): TextStringObject("Adobe"),
+                             NameObject("/Ordering"): TextStringObject("Japan1"),
+                             NameObject("/Supplement"): NumberObject(6)})
+    descendant = DictionaryObject({NameObject("/Type"): NameObject("/Font"),
+                                    NameObject("/Subtype"): NameObject("/CIDFontType0"),
+                                    NameObject("/BaseFont"): NameObject("/HeiseiKakuGo-W5"),
+                                    NameObject("/CIDSystemInfo"): info})
+    font = DictionaryObject({NameObject("/Type"): NameObject("/Font"), NameObject("/Subtype"): NameObject("/Type0"),
+                             NameObject("/BaseFont"): NameObject("/HeiseiKakuGo-W5"),
+                             NameObject("/Encoding"): NameObject("/UniJIS-UTF16-H"),
+                             NameObject("/DescendantFonts"): ArrayObject([writer._add_object(descendant)])})
+    page[NameObject("/Resources")] = DictionaryObject(
+        {NameObject("/Font"): DictionaryObject({NameObject("/F1"): writer._add_object(font)})})
+    stream = DecodedStreamObject()
+    commands = ""
+    for y, text in [(450, "架空の測定結果"), (200, "図1: 測定の手順")]:
+        commands += f"BT /F1 12 Tf 50 {y} Td <{text.encode('utf-16-be').hex()}> Tj ET\n"
+    stream.set_data(commands.encode())
+    page[NameObject("/Contents")] = writer._add_object(stream)
+    output = io.BytesIO()
+    writer.write(output)
+    return output.getvalue()
+
+
+@pytest.mark.skipif(not shutil.which("pdftotext"), reason="Poppler is not installed")
+@pytest.mark.parametrize("cropped", [False, True])
+def test_cid_font_without_unicode_map_uses_cmaps_for_text_and_figure_positions(cropped):
+    data = cid_paper(cropped)
+    result = paper.read_paper(data)
+    assert "架空の測定結果" in result["pages"][0]["text"]
+    figure = result["figures"][0]
+    assert figure["id"] == "Fig. 1" and "測定の手順" in figure["caption"]
+    assert figure["region"] and figure["region"]["bottom"] < 0.6
+    _, lines = paper._poppler_pages(data, PdfReader(io.BytesIO(data)).pages)
+    assert lines[0][0][0] == pytest.approx(50)
+    assert lines[0][0][2] == pytest.approx(450, abs=3)
+
+
+def test_cid_extraction_failure_is_explicit_and_empty_pdfs_are_rejected(monkeypatch):
+    def unavailable(*args, **kwargs):
+        raise FileNotFoundError("pdftotext")
+
+    monkeypatch.setattr(paper.subprocess, "run", unavailable)
+    paper._parse.cache_clear()
+    with pytest.raises(InputError, match="PDF_TEXT_EXTRACTION_FAILED"):
+        paper.read_paper(cid_paper())
+    output = io.BytesIO()
+    PdfWriter().write(output)
+    with pytest.raises(InputError, match="PDF has no pages"):
+        paper.read_paper(output.getvalue())
+
+
 def test_long_papers_are_split_under_the_client_output_limit():
     data = synthetic_paper(extra_pages=3, long_text=True)
     monkey_budget = paper.PART_TOKENS
@@ -96,7 +162,8 @@ def test_unknown_figure_is_reported():
 
 
 @pytest.mark.asyncio
-async def test_tools_read_crop_by_number_and_number_the_caption(settings, tmp_path):
+@pytest.mark.parametrize("known_metadata", [False, True])
+async def test_tools_read_crop_by_number_and_number_the_caption(settings, tmp_path, known_metadata):
     inputs = tmp_path / "inputs"
     inputs.mkdir()
     (inputs / "paper.pdf").write_bytes(synthetic_paper())
@@ -112,13 +179,40 @@ async def test_tools_read_crop_by_number_and_number_the_caption(settings, tmp_pa
 
     project, _ = await call("create_project")
     pid = project["id"]
-    source, _ = await call("register_local_file", presentation_id=pid, path=str(inputs / "paper.pdf"))
+    from research_slide_agent.models import Citation, SlideSpec, Table
+
+    example = project["input_example"]
+    Table.model_validate(example["table_spec"])
+    SlideSpec.model_validate({**example["spec_header"], "purpose_mode": "general",
+                             "slides": [{**example["slide"], "slide_order": 1}]})
+    source, _ = await call("register_local_file", presentation_id=pid, path=str(inputs / "paper.pdf"),
+                           **({"author": "Test", "year": 2026} if known_metadata else {}))
     sid = source["source_id"]
     read, _ = await call("read_paper", presentation_id=pid, source_id=sid)
     assert read["source_id"] == sid and any(f["id"] == "Fig. 1" for f in read["figures"])
+    setup = read["citation_setup"]
+    assert setup["missing_metadata"] == ([] if known_metadata else ["author", "year"])
+    assert setup["target_ids"]["diagram"] == "diagram" and setup["target_ids"]["table"] == "table"
+    if known_metadata:
+        citation = Citation.model_validate(setup["citation_example"])
+        assert citation.author == "Test" and citation.source.source_id == sid
+    else:
+        assert "citation_example" not in setup and "set_source_metadata" in setup["next_action"]
 
     crop, result = await call("crop_pdf_region", presentation_id=pid, source_id=sid, figure="Figure 1", dpi=72)
     assert crop["figure"] == "Fig. 1" and crop["page"] == 1
+    if not known_metadata:
+        assert "citations" not in crop["slide_binding"]
+        await call("set_source_metadata", presentation_id=pid, source_id=sid, author="Test", year=2026)
+        updated, _ = await call("read_paper", presentation_id=pid, source_id=sid)
+        assert updated["citation_setup"]["missing_metadata"] == []
+        assert Citation.model_validate(updated["citation_setup"]["citation_example"]).year == 2026
+        again, result = await call("crop_pdf_region", presentation_id=pid, source_id=sid, figure="Figure 1", dpi=72)
+        assert crop["source_id"] == again["source_id"]
+        crop = again
+    binding = crop["slide_binding"]
+    assert binding["citations"][0]["source"] == {"source_id": sid, "locator": "p.1 Fig. 1"}
+    assert binding["citations"][0]["target_id"] == binding["image_references"][0]["id"]
     image = next(c for c in result.content if getattr(c, "type", "") == "image")
     import base64
     with Image.open(io.BytesIO(base64.b64decode(image.data))) as png:
@@ -134,8 +228,6 @@ async def test_tools_read_crop_by_number_and_number_the_caption(settings, tmp_pa
     from pathlib import Path
 
     from research_slide_agent.figures import number_captions
-    from research_slide_agent.models import SlideSpec
-
     raw = json.loads(Path("examples/research-format.slidespec.json").read_text())
     slide = next(s for s in raw["slides"] if s["prototype_id"] == "results_figure")
     slide.pop("diagram_spec", None)
@@ -150,6 +242,10 @@ async def test_tools_read_crop_by_number_and_number_the_caption(settings, tmp_pa
                for f in store.files(LOCAL_OWNER, pid)}
     added = number_captions(spec, sources)
     assert added and added[0]["caption"] == "Fig. 1 全体構成"
+    # The returned crop binding fits the complete public schema and the server's provenance checks.
+    slide.update(binding)
+    slide["replacements"]["図題"] = [{"text": "Fig. 1 全体構成 [Test '26]"}]
+    store.save_spec(LOCAL_OWNER, pid, SlideSpec.model_validate(raw), 0)
 
 LOCAL_OWNER = "local-user"
 

@@ -11,7 +11,7 @@
 | いつ届く | 何が | どこにあるか |
 |---|---|---|
 | 接続したとき | 指示文：「最初にルールを全部読め」「保存前に自己点検」「完成画像を見て直せ」 | `rules.py` の `SERVER_INSTRUCTIONS` |
-| 接続したとき | ツール約25個の名前・引数・説明 | `server.py` の各ツール |
+| 接続したとき | ツールの名前・引数・説明 | `server.py` の各ツール |
 | 最初の呼び出しで | ルール4文書の全文（作り方の手順、教授のルール、説明のしかた、設計書の書き方） | `plugins/research-slide-agent/skills/research-slides/references/` |
 
 ## 全体
@@ -38,6 +38,16 @@ sequenceDiagram
     rect rgb(240, 255, 240)
     Note over L,S: ② 論文を読む
     L->>M: read_paper（全文と図の一覧）
+    L->>M: update_authoring_review（不足分類・質問候補）
+    opt 回答で内容が変わる論点
+        L->>U: 候補と根拠をまとめて質問
+        U-->>L: 回答、または未回答で草稿へ
+        L->>M: update_authoring_review（回答・既定値・保留）
+    end
+    opt 対話しながら作る
+        L-->>U: ページの主張と図の骨組み
+        U-->>L: 論点と構成への意見
+    end
     L->>M: crop_pdf_region(figure=…)
     M->>S: 切り抜いた図を保存
     end
@@ -48,7 +58,7 @@ sequenceDiagram
     rect rgb(255, 245, 235)
     Note over L,W: ④ 作る
     L->>M: enqueue_generation
-    M->>S: ジョブを積む
+    M->>S: 対話の重要な回答待ちを確認してジョブを積む
     W->>S: ジョブを受け取る
     W->>W: PPTX生成と検査
     W->>S: 結果を書く
@@ -62,13 +72,18 @@ sequenceDiagram
     L-->>U: PPTXの場所
 ```
 
+`save_slide_spec`と`patch_slides`は、共通の`store.py`の`save_spec()`で直前の保存版との本文比較も行います。
+結果・考察・まとめにあった文が新しい版に見つからない場合は、元のスライドID付きの指摘を返して保存を続けます。
+部分更新で削除したページも対象です。比較の範囲は[06](06-content.md)を参照してください。
+手法・実験等の数値と単位にも前版との表記照合があります。質問・骨組みと2モードの詳細は[10](10-authoring-dialogue.md)にあります。
+
 ## ① 準備
 
 | AI が送る | サーバーで動くコード | 返るもの |
 |---|---|---|
 | `get_authoring_context()` | `rules.py` の `authoring_context()` が4文書を読む | 4文書の全文とハッシュ |
 | `get_template_info()` | `engine.py` の `template_info()` | 見本ページ11種、枠の名前、配置ごとの容量の目安（`slot_capacity`） |
-| `create_project()` | `store.py` の `create()` | `{"id": "a1b2…", "version": 0}`（7日有効） |
+| `create_project()` | `store.py` の `create()`、`server.py`が入力例を付ける | `id`、`version: 0`（7日有効）、必須ルート・metadata・ページの`input_example` |
 | `register_local_file(path="/Users/kei/Downloads/paper.pdf")` | `server.py` の `read_local_file()`（許可フォルダか確認）→ `files.py` の `validate_file()`（形式・大きさ）→ `store.py` の `register()`（保存） | `{"source_id": "f9e8…", "kind": "pdf"}` |
 
 ## ② 論文を読む
@@ -76,7 +91,7 @@ sequenceDiagram
 | AI が送る | サーバーで動くコード | 返るもの |
 |---|---|---|
 | `read_paper(source_id="f9e8…")` | `paper.py` の `read_paper()`（pypdf で本文と文字の位置を読む） | 全ページの本文。長い論文は2〜3回に分かれ、`next_part` で続きを読む。1回目に節の見出しと図・表の一覧（`{"id": "Fig. 2", "page": 3, "caption": "…", "region": {…}}`） |
-| `crop_pdf_region(figure="Fig. 2")` | `paper.py` の `find_figure()` で範囲を引く → `pdf_assets.py` の `render_page()`（Poppler）で切り抜き → `store.py` の `register()` | 図題を除いた図全体の画像と新しい `source_id`。図番号と著者・年を記録する |
+| `crop_pdf_region(figure="Fig. 2")` | `paper.py` の `find_figure()` で範囲を引く → `pdf_assets.py` の `render_page()`（Poppler）で切り抜き → `store.py` の `register()` | 図題を除いた図全体の画像と新しい `source_id`。図番号と著者・年を記録し、画像・元PDF・引用を結ぶ`slide_binding`を返す |
 | `render_pdf_page(page=4)` と `crop_pdf_region(page=4, region={…})` | 同上 | 一覧に範囲がない図（`region: null`）や、図の一部だけ使うとき |
 | `set_source_metadata(author="He", year=2016)` | `store.py` の `source_metadata()` | 確定した著者・年 |
 
@@ -151,7 +166,10 @@ flowchart LR
 |---|---|---|
 | （一覧は `enqueue_generation` の返事に入っている） | `previews.py` の `preview_image()`。worker が `engine.py` の `render()`（LibreOffice）で作った画像を6枚ずつまとめる | 全ページの一覧画像 |
 | `get_slide_preview("job1", page=7)` | 同上 | 7枚目の画像。一覧で判断できないページだけ |
-| `patch_slides(slides=[7枚目])` | `round_trips.py` の `merge_slides()` → `store.py` の `save_spec()` | 新しい版と、7枚目への指摘だけ |
+| `patch_slides(slides=[7枚目])` | `round_trips.py` の `merge_slides()` → `store.py` の `save_spec()` | 新しい版と、7枚目への指摘。軸・結果・具体例・刺激の指摘は関連する他ページも返す |
+
+素材の確認リストだけを更新するときも`patch_slides(author_requests=[...])`を使えます。配列全体を差し替え、省略時は保持、空配列なら消去します。
+生成完了後、`get_job.output.missing_author_requests`に、その版で未入手の項目と対象ページが返ります。
 
 AI は画像を見て、読めない文字や説明不足を探し（手順 F07）、直すなら③へ戻ります。終わったら `get_job` の `local_path` をあなたに伝えます（`server.py` の `export_local()` が出力フォルダへコピー済み）。
 
@@ -169,7 +187,7 @@ AI は画像を見て、読めない文字や説明不足を探し（手順 F07�
 ## 気をつけること
 
 - ルール4文書は「やり方」の指示です。AI がそれを守ったかを、サーバーは確かめません。
-- サーバーが止められるのは**形の誤り**だけです（存在しない枠、はみ出し、未登録の資料の引用、4列以上の表）。内容が論文と合っているかは見ません。
+- サーバーが止められるのは**形の誤り**だけです（存在しない枠、はみ出し、未登録の資料の引用、6列以上の表）。内容が論文と合っているかは見ません。
 - 実例：2026-11-10 の Codex CLI では、ResNet の論文で10枚を完走しました。ただし、はみ出しによる再生成が16回ありました（当時は1回に1ページ分しか理由を返さなかったため。今は全ページ分を返します）。
 
 ## なぜこうしたか

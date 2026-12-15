@@ -44,7 +44,7 @@ def rewrite(source, output, transform):
 
 
 @pytest.mark.parametrize("rows", [1, 2, 3])
-def test_native_table_matches_original_not_generic_rules(tmp_path, rows):
+def test_native_table_preserves_original_styles_and_aligns_text_and_numbers(tmp_path, rows):
     original_bytes = TEMPLATE.read_bytes()
     spec = table_spec(rows)
     path = tmp_path / "table.pptx"
@@ -61,7 +61,7 @@ def test_native_table_matches_original_not_generic_rules(tmp_path, rows):
     assert [[c.text for c in row.cells] for row in table.rows] == [spec.slides[0].table_spec.columns, *spec.slides[0].table_spec.rows]
     for r, row in enumerate(table.rows):
         for c, cell in enumerate(row.cells):
-            assert cell.text_frame.paragraphs[0].alignment == PP_ALIGN.CENTER
+            assert cell.text_frame.paragraphs[0].alignment == (PP_ALIGN.RIGHT if r > 0 and c > 0 else PP_ALIGN.LEFT)
             assert cell.text_frame.paragraphs[0].runs[0].font.size.pt == (15 if r == 0 else 16)
             assert cell.text_frame.paragraphs[0].runs[0].font.bold
             original_row = 0 if r == 0 else 3 if r == rows else r
@@ -92,7 +92,7 @@ def test_verification_rejects_broken_format(tmp_path, mutation):
         elif mutation == "font_size":
             query(cell, ".//a:rPr")[0].set("sz", "900")
         elif mutation == "alignment":
-            query(cell, ".//a:pPr")[0].set("algn", "l")
+            query(cell, ".//a:pPr")[0].set("algn", "ctr")
         elif mutation == "row_height":
             query(root, ".//a:tr")[0].set("h", "1000000")
         elif mutation == "column_width":

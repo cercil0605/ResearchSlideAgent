@@ -5,10 +5,11 @@ from __future__ import annotations
 import re
 import time
 
+from .content_feedback import CROSS_PAGE_WARNINGS
 from .paper import estimate_tokens
 from .rules import authoring_context
 
-RULE_PART_TOKENS = 18_000  # below common MCP client output limits (Claude Code: about 25k tokens)
+RULE_PART_TOKENS = 12_000  # leave room for clients that show both text and structured copies (about 25k total)
 GENERATION_WAIT_SECONDS = 120
 PREVIEW_WAIT_SECONDS = 180
 ISSUE_KEYS = ("missing_page_roles", "inherited_headings", "shared_content_targets", "fit_problems")
@@ -53,15 +54,20 @@ def authoring_context_part(part: int = 1) -> dict:
         raise StateError(f"PART_INVALID: use 1..{len(parts)}")
     return {**{k: v for k, v in context.items() if k != "documents"},
             "part": part, "parts": len(parts), "next_part": part + 1 if part < len(parts) else None,
+            "reading_instruction": f"part {part}/{len(parts)}を返しました。"
+            + (f"次はpart={part + 1}だけを取得してください。" if part < len(parts)
+               else "全partを取得しました。次はget_template_infoへ進んでください。")
+            + "取得済み本文が会話にある限り、制作段階が変わっても同じpartを再取得しないでください。",
             "documents": parts[part - 1]}
 
 
 def compact_feedback(feedback: dict, changed: set[str] | None = None, detail: bool = False) -> dict:
     """Keep only pages that need attention; the LLM already has the text it just sent."""
-    warnings = [w for w in feedback["warnings"] if changed is None or w["slide_id"] in changed]
+    warnings = [w for w in feedback["warnings"]
+                if changed is None or w["slide_id"] in changed or w["code"] in CROSS_PAGE_WARNINGS]
     warned = {w["slide_id"] for w in warnings}
     pages = []
-    considered = [p for p in feedback["pages"] if changed is None or p["slide_id"] in changed]
+    considered = [p for p in feedback["pages"] if changed is None or p["slide_id"] in changed | warned]
     for page in considered:
         if detail:
             pages.append(page)
@@ -84,7 +90,8 @@ def compact_feedback(feedback: dict, changed: set[str] | None = None, detail: bo
             if not detail else None}
 
 
-def merge_slides(current: dict | None, slides: list[dict], remove_ids: list[str], expected_version: int):
+def merge_slides(current: dict | None, slides: list[dict], remove_ids: list[str], expected_version: int,
+                 *, author_requests=None):
     """Apply slide replacements, insertions and removals to the saved spec.
 
     A patched slide's slide_order is its final position (moved or inserted there); the unchanged slides
@@ -95,8 +102,8 @@ def merge_slides(current: dict | None, slides: list[dict], remove_ids: list[str]
 
     if not current:
         raise StateError("SPEC_REQUIRED: save the whole spec once with save_slide_spec")
-    if not slides and not remove_ids:
-        raise StateError("PATCH_EMPTY: give slides or remove_slide_ids")
+    if not slides and not remove_ids and author_requests is None:
+        raise StateError("PATCH_EMPTY: give slides, remove_slide_ids or author_requests")
     patched = [Slide.model_validate(slide).model_dump() for slide in slides]
     ids = [s["slide_id"] for s in patched]
     if len(ids) != len(set(ids)) or set(ids) & set(remove_ids):
@@ -119,7 +126,10 @@ def merge_slides(current: dict | None, slides: list[dict], remove_ids: list[str]
     unchanged = iter(keep)
     merged = [{**(positions[n] if n in positions else next(unchanged)), "slide_order": n}
               for n in range(1, total + 1)]
-    spec = SlideSpec.model_validate({**current, "spec_version": expected_version + 1, "slides": merged})
+    raw = {**current, "spec_version": expected_version + 1, "slides": merged}
+    if author_requests is not None:
+        raw["author_requests"] = author_requests
+    spec = SlideSpec.model_validate(raw)
     return spec, set(ids)
 
 

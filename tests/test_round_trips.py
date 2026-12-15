@@ -21,6 +21,8 @@ def test_rules_come_in_parts_under_the_client_limit_and_cover_every_document():
     first = authoring_context_part(1)
     parts = [first] + [authoring_context_part(n) for n in range(2, first["parts"] + 1)]
     assert first["parts"] >= 2 and parts[-1]["next_part"] is None
+    assert all(f"part {p['part']}/{p['parts']}" in p["reading_instruction"] for p in parts)
+    assert "get_template_info" in parts[-1]["reading_instruction"]
     assert all(p["rules_digest"] == full["rules_digest"] for p in parts)
     for part in parts:
         assert estimate_tokens(json.dumps(part, ensure_ascii=False)) <= 20_000
@@ -38,6 +40,16 @@ def test_long_documents_split_at_headings(monkeypatch):
     _, parts = round_trips.rule_parts()
     pieces = [d for part in parts for d in part if d.get("piece")]
     assert pieces and all(d["text"].startswith("## ") or d["piece"].startswith("1/") for d in pieces)
+
+
+@pytest.mark.asyncio
+async def test_rule_responses_fit_when_the_client_shows_both_sdk_copies(local):
+    _, _, mcp = local
+    for part in range(1, authoring_context_part()["parts"] + 1):
+        result = await mcp.call_tool("get_authoring_context", {"part": part})
+        payload = json.dumps(result.model_dump(by_alias=True), ensure_ascii=False)
+        assert estimate_tokens(payload) < 25_000
+        assert "reading_instruction" in payload
 
 
 def test_compact_feedback_keeps_only_pages_that_need_attention():

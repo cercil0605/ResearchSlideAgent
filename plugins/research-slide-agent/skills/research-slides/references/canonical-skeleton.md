@@ -29,6 +29,13 @@
 同じ節で複数ページを使える。exampleは手法の途中、metricは実験の後に置く。
 複数実験では実験→指標→結果→考察を繰り返せる。本編の後に補足を置く。
 
+`presentation_metadata.stage`はcompleted（既定）／preliminary／plan。planでは結果・考察の節と、概要・まとめのresult役割を必須にしない。
+completedとpreliminaryは従来の必須内容を維持する。validation（動作確認）は実験・指標の後、plan（今後の計画）はまとめの前に置ける。
+手法のexample、実験のstimulus役割は推奨で、省略しても保存できる。stimulusを指定すると、各実験の結果より前の実験方法に必要になる。
+`thesis`と`thesis_terms`は軸の照合用、結果ページの`outcome`はmatch／mismatch／partial。どれも省略可能。
+元論文の識別には省略可能な`primary_source_id`を使う。軸の根拠のページは既存のsource_referencesに記す。
+まとめはsection=summaryのままoverview見本を使い、小見出しを目的・方法・結果と今後の課題などへ差し替えてキー画像を再掲する。
+
 cover以外の本編には`paper_section`（論文の節・小節）と`content_map`を指定する。
 表示タイトルはsectionに対応する発表の構成名（概要・研究背景・関連研究・研究目的・提案手法・実験方法・実験結果・考察・まとめ）を残す。
 複数枚ある節は「構成名：具体的な題材」とする。exampleは提案手法、metricは実験方法に含め、補足は「補足：題材」。
@@ -68,9 +75,17 @@ get_template_info.required_content_rolesを満たすか検査する。metricはe
 | two_images | 左の図領域へ原図2点を順番に並べ、右の本文欄で説明。図題には両方のcaptionを含める |
 
 各image_referencesのIDをtarget_idに指定したcitationsが必要。原図2点でも両方の引用を指定する。画像・元PDFの引用、著者・年も検査する。2点とも元バイト列と比率を保ち、個別の関係IDで埋め込む。
-1.3の表は1～3列。正本の見出し15pt／本文16pt、揃え、余白、罫線を保ち、必要な行を複製する。
-列幅はサーバーが本文領域へ配分し、長いセルには行高を確保する。4部位などを同じ表に載せられるが、
-行数・文字量が本文領域を超える場合はTABLE_OVERFLOW。欄を広げたり小図にした後も収まらなければ、意味単位で分割する。
+ただし`presentation_metadata.talk_type=own_research`かつ`primary_source_id`を指定した場合、その元PDFの切り抜き図だけは
+画像向けcitationを省略し、図番号だけを示す。保存時に切り抜きの由来を照合する。他資料の画像は引き続きcitationが必要。
+これは本文・表・説明図の引用を省略する例外ではない。source_referencesがある場合は、本文はreplacementsの欄名、
+表は`table`、説明図は`diagram`をtarget_idに指定する。slide_idは引用先にしない。
+元PDFの著者・年をread_paperで確認し、未登録ならset_source_metadataで一度登録する。PDFの内容を自作画像のattributionで代用しない。
+1.3の表は1～5列。正本の見出し15pt／本文16pt、余白、罫線を保ち、文章は左、数値は右に揃える。
+1～3列は従来の列幅・最小行高を使う。4・5列の幅は見出しと最長セルの文字量で配分し、最小行高は1行と余白から決める。
+列幅はサーバーが本文領域へ配分し、長いセルには行高を確保する。同じ対象の表は1枚にまとめることを先に検討するが、
+行数・文字量が本文領域を超える場合はTABLE_OVERFLOW。まず意味単位でスライドを分ける（結果・考察なら2枚）。
+次に図や表の縮小・並べ替え、最後に意味を変えない短文化の順で直す。
+結果の条件ごとの差、否定的・予想外の結果、限界、今後の課題、研究の軸の文を削ったり、「改善した」などに丸めたりしない。
 
 save_slide_specとpatch_slidesのauthoring_feedbackは、確認が必要なページだけを返す。detail=trueのときだけ全ページのpaper_section、compositionとcontent_evidence（役割ごとの掲載本文・表）を返す。
 content_review/visual_reviewはnot_performedのまま。対応付けの存在は意味的な正しさや可読性の合格を意味しない。
@@ -79,7 +94,7 @@ content_review/visual_reviewはnot_performedのまま。対応付けの存在は
 ## 入力と図表制約
 
 `section`を説明上の役割、`prototype_id`を表示見本として別々に指定する。
-sectionはcover/overview/example/background/related/objective/method/experiment/metric/results/discussion/summary。
+sectionはcover/overview/example/background/related/objective/method/experiment/metric/validation/results/discussion/plan/summary。
 `part`はmain（既定）またはappendix。補足の後に本編へ戻らない。
 研究の本編の節順は上記のとおり。具体例は手法内に、図付きの指標は実験説明より後に置く。複数実験の方法・結果・考察の反復も可能。
 
@@ -115,12 +130,19 @@ methodは図と本文、results_figureは大きい図と短い説明、overview�
 `prototype_paragraph`は0始まり。任意のレベル指定ではなく、その欄にある段落見本を選ぶ。
 `text`と`runs`はどちらか一方。正本の段落内に異なる直接書式が混在する場合はrunsを明示する。
 例: `{"runs":[{"text":"所属と著者名","style_run":0}]}`。
-複数の強調ランは `style_run` をそれぞれ選ぶ。正本にない色や太字を勝手に足さない。
+空白だけのランは指定せず、区切りの空白は氏名や所属と同じtext内に置く。
+元の段落内で異なる書式には`style_run`を選ぶ。追加の語の強調は`{"text":"注目語","emphasis":true}`とし、正本テーマのaccent1だけを使う。
+表のセルは従来の文字列のほか`{"runs":[{"text":"12.3","emphasis":true}]}`を受け付ける。通常のセルは文字列のままでよい。
+強調は結論の語と表の注目値に絞り、本文・表の合計で1ページ3ラン以内。超えるとEMPHASIS_OVERUSEが返るので減らす。
+任意の色・文字サイズ・太字は指定しない。
 空にする場合は `"欄名": []`。titleは専用フィールドで指定する。
 正本が箇条書き記号を付けるため、text/runsの項目頭に「・」「•」「- 」等を加えない。
 DUPLICATE_BULLETでは先頭の記号だけを取り除き、段落の階層と本文途中の中黒は保持する。
 
-表は1～3列で本文領域内に収める。列見出しも短くする。表の行をページ分割するときは見出し・単位・出典を各ページに残す。
+表は1～5列で本文領域内に収める。列見出しも短くする。表の行をページ分割するときは見出し・単位・出典を各ページに残す。
+table_specのキーは`columns`（見出しの配列）と`rows`（本文行の配列）で、`headers`ではない。
+元論文の表を編集可能な表へ組み直しても、元の表番号を対応するcitation.source.locatorにページとともに残し、
+近くの見出しにも示す。原図の番号もcaptionとlocatorに残し、ページ番号だけで図表の対応を曖昧にしない。
 枚数の見込みは目安。収容範囲を超えた場合はF02の順序で言い回し・重複・本文と図表の配分を見直す。
 それでも説明と可読性を保てなければ、必要事項を削らず意味単位で同じ見本ページを複製して分ける。
 1ジョブ40枚は現行の技術上限であり、説明を圧縮する目標ではない。必要数が超える場合は構成を保ち制約を明示する。
@@ -154,9 +176,16 @@ edgesなしは指定順の独立した要素を並べる。順序や集約があ
 }
 ```
 
-ノードや接続ラベルのTEXT_OVERFLOWでは、意味を保って短くするか図を分割する。文字を途中で切らない。
+ノードや接続ラベルのTEXT_OVERFLOWでも、スライド分割、図表の縮小・並べ替え、意味を保った短文化の順で直す。
+文字を途中で切らず、条件・否定・限界や研究の軸を削らない。
 データグラフの見本は正本にないため、chart_specは受け付けない。未対応の手法を自動で画像化して回避しない。
-元画像はcanonical/text_visual/table_visualで1点、two_imagesで2点。各captionを図題へ指定し、各画像IDへのcitationsの表記も適切な欄へ含める。
+元画像はcanonical/text_visual/table_visualで1点、two_imagesで2点。各captionを図題へ指定し、上記の自己研究の例外以外は各画像IDへのcitationsの表記も適切な欄へ含める。
+利用者が自作と確認した写真・画面には画像向けcitationの`attribution`に筆者撮影／筆者作成／筆者提供を指定できる。
+author/yearは省略し、図題へ` [筆者撮影]`などを置く。登録画像だけに使い、元PDFの切り抜きには使わない。
+
+`author_requests`は省略可能な配列。各項目はitem・slide_ids・reasonとstatus（missing既定／received）を持つ。
+生成完了の`output.missing_author_requests`と生成報告に、未入手の項目と現在のページ番号が返る。
+`patch_slides`のauthor_requestsで配列全体を差し替えられ、確認リストだけの更新もできる。
 
 PPTX生成と構造検査の成功でcompletedになる。`get_job.download_url` を提示する。
 保存時のauthoring_feedbackには、ページの役割・引継ぎ見出し・図の有無・図枠寸法と警告が含まれる。

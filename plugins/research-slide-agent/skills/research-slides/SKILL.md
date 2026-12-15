@@ -5,7 +5,8 @@ description: 論文紹介・学会発表・研究発表のPowerPointを、研究
 
 # Research Slide Agent
 
-構成や本文を作る前に `get_authoring_context` を呼び出し、`required_documents` にある文書をすべて全文読む。
+構成や本文を作る前に `get_authoring_context` の全partを一度取得し、`required_documents` の文書をすべて全文読む。
+同じ会話に取得済みの全文があれば再利用し、制作の段階が変わっただけでは再取得しない。全文を失った場合や接続先が変わった場合は取り直す。
 名前・要約・hashだけを読んで読込済みと扱わない。返された制作ワークフロー、教授ルール、過去資料の説明規則、
 正本の入力手順を適用してから `get_template_info` で実際の接続先の書式と対応範囲を確認する。
 `get_profile` は本人ID、`get_template_info` は書式情報であり、どちらも制作ルールの代わりにはならない。
@@ -40,7 +41,7 @@ description: 論文紹介・学会発表・研究発表のPowerPointを、研究
 概要→背景→関連研究→目的→手法の順序と、各節の内容要件を満たす。section（説明上の役割）・part（main/appendix）とprototype_id（表示見本）を分ける。
 手法の具体例、実験説明後の指標図、まとめ後の補足にも図付き見本を選べる。原図を大きく見せるページには
 results_figure、図と本文にはmethod、まとめとキー図にはoverviewを再利用し、小見出しも内容へ合わせる。
-save_slide_specは最初の1回だけ。以後はpatch_slidesで変えたページだけ送る。authoring_feedbackの引継ぎ見出し・足りない役割・警告を確認する。警告なしを内容の合格とは扱わない。
+save_slide_specは最初の1回だけ。以後はpatch_slidesで変えたページやauthor_requestsの確認リストを送る。authoring_feedbackの引継ぎ見出し・足りない役割・警告を確認する。警告なしを内容の合格とは扱わない。
 
 enqueue_generationは完成まで待ち、全ページの一覧画像を返す。一覧で全ページを確認し、判断できないページだけget_slide_preview(page)で個別に見る。
 待ち時間を過ぎたらget_jobとget_slide_preview(all_pages=true)を使う。描画の失敗時はpreview_job_idでretry_jobする。
@@ -49,7 +50,11 @@ enqueue_generationは完成まで待ち、全ページの一覧画像を返す�
 ユーザーの修正指示を待たず、合意した範囲で仕上げる。未解決事項や画像を確認できない場合は明示する。
 描画はLibreOfficeの近似表示。画像取得だけで視覚レビュー済み・PowerPoint確認済みとは主張しない。
 
-おまかせの依頼はAutonomousとして中間承認なしで進める。相談して作る依頼はCollaborativeとして、
+おまかせの依頼はAutonomousとし、生成前に一度だけ最大3問、選択肢・既定値・論文の根拠付きで聞いてよい。
+読解後はupdate_authoring_reviewで不足を原文・著者判断・追加素材・機能不足へ分類し、答えで内容が変わる点だけを質問する。
+回答・既定値・保留は分けて記録する。相談の依頼ではcreate_project(authoring_mode=collaborative)を使い、
+各ページの主張と図の骨組みをチャットで見せて詰める。返事を待つ重要項目だけpauseにし、素材の不足を一律に生成停止へ変えない。
+返事がなければ既定値を使い、その後は中間承認なしで進める。相談して作る依頼はCollaborativeとして、
 構成・説明粒度・図表の使い方を会話で合意してから生成する。MCPジョブに承認状態を追加しない。
 文字を途中で切って `…` を足したり、図枠の文字列だけで元図を配置したことにしたりしない。
 収まらない場合は適したcompositionと本文・図表の配分を選び、意味を保って書き換える。

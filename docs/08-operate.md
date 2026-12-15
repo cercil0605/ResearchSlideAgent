@@ -37,6 +37,8 @@ flowchart LR
 ```
 
 **Docker を使わない場合**：`uv run rsa local --input-dir ~/ResearchSlides --output-dir ~/ResearchSlides/outputs`。PDF の画像化に Poppler、完成画像に LibreOffice が必要です。
+Unicode対応表がない日本語CIDフォントの読解・描画には、PopplerのCMapデータも必要です。Dockerfileでは`poppler-data`を明示的に入れています。
+ホストでDebian系のパッケージを使う場合も`poppler-utils`と`poppler-data`を入れてください。
 
 **ChatGPT** の通常のチャットからは、local は使えません（ChatGPT のクラウドから手元のプロセスは呼べないため）。ChatGPT デスクトップの Codex／Work モードは、Codex と同じ登録を使う見込みですが、未確認です。
 
