@@ -11,7 +11,9 @@ AI エージェントが呼ぶ「入口（ツール）」と、返ってくる�
 | ルール | `get_authoring_context` | part（既定1） | ルール4文書の全文を2つの part に分けたもの（1回約1.1万トークン）、`next_part`と`reading_instruction` | **全 part を一度読んでから**作り始め、取得済み全文を再利用する |
 | | `get_template_info` | なし | 11種類の見本、枠、配置ごとの容量、段階別の必須役割と推奨役割 | 容量と発表段階を見て見本と配置を決める |
 | | `get_profile` | なし | 自分の ID | — |
-| 作業場所 | `create_project` | なし | `id`（7日間有効）と`input_example`（必須ルート・metadata・ページの入力例） | 例の値を依頼と論文に合わせ、以後このIDをpresentation_idとして使う |
+| 作業場所 | `create_project` | 任意のauthoring_mode・brief | `id`（7日間有効）と`input_example`（必須ルート・metadata・ページの入力例） | 例の値を依頼と論文に合わせ、以後このIDをpresentation_idとして使う |
+| 対話 | `get_authoring_review` | ID、任意のreview_version・detail | 不足4分類、質問候補、回答・既定値・保留、主張と図の骨組み、次の動き | 原文で解決する点と著者が決める点を分ける |
+| | `update_authoring_review` | ID、レビューのexpected_version、質問・回答・骨組み等 | 新しいレビュー版と未解決項目 | 候補・根拠・回答で変わる内容を示し、通常チャットで質問する |
 | | `get_project` | ID | 今の設計書と資料一覧 | — |
 | 資料 | `get_file_transfer_info` | なし | 資料の渡し方と上限（local なら読めるフォルダ） | 登録の前に確認する |
 | | `register_local_file` ※local | 論文の絶対パス | `source_id` | 1つの資料は1回だけ登録 |
@@ -79,6 +81,9 @@ planでは結果・考察の節と概要・まとめのresult役割を必須に�
 `author_requests`はitem・slide_ids・reason・status（missing既定／received）の配列です。生成ジョブの`output.missing_author_requests`と
 `get_generation_report`は、missingの項目だけに、その版のページ番号を付けて返します。初期値は空配列で、未入手でも保存・生成できます。
 自作の登録画像のcitationは`attribution`（筆者撮影／筆者作成／筆者提供）を指定し、author/yearを省略できます。元PDFの切り抜きには指定できません。
+`create_project`は任意のauthoring_mode（autonomous既定／collaborative）とbriefも受け付けます。質問記録の契約は`schemas/authoring-review.json`です。
+`AuthorRequest.request_id`は省略可能で、質問のauthor_request_idと結べます。対話のpause未回答ならenqueueはNEEDS_INPUTを返し、ジョブを作りません。
+生成結果の`output.authoring_review`と生成報告には使ったレビュー版を固定します。詳しい記録と2モードの違いは[10](10-authoring-dialogue.md)にあります。
 本文ランの`emphasis=true`はテーマのaccent1を使います。表セルは従来の文字列と、textまたはrunsを持つオブジェクトを受け付けます。
 本文と表を合わせて3ランを超える指定は`EMPHASIS_OVERUSE`の指摘になります。フィールドの型と上限は`schemas/slidespec.json`にあります。
 

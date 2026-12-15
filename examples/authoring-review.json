@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "mode": "collaborative",
+  "phase": "outline",
+  "brief": "架空の測定研究を相談しながら紹介する例",
+  "items": [
+    {
+      "question_id": "focus",
+      "category": "author_decision",
+      "topic": "発表の重点",
+      "scope": "概要と目的",
+      "phase": "outline",
+      "slide_ids": ["overview"],
+      "finding": "今回の発表で重視する点が未指定",
+      "evidence": "架空の論文では精度と処理時間を比較している",
+      "source_references": [{"source_id": "registered-paper", "locator": "p.2 §3"}],
+      "prompt": "精度と処理時間のどちらを中心に説明しますか",
+      "options": ["精度", "処理時間"],
+      "default": "精度",
+      "changes": "概要の主張と説明量を変える",
+      "unanswered_action": "pause",
+      "asked_round": 1
+    }
+  ],
+  "outline": [
+    {
+      "slide_id": "overview",
+      "section": "overview",
+      "title": "概要",
+      "claim": "測定の目的と主要な比較を示す",
+      "visual": "原論文の比較図を説明する",
+      "source_references": [{"source_id": "registered-paper", "locator": "p.2 §3"}],
+      "question_ids": ["focus"]
+    }
+  ],
+  "outline_presented": true,
+  "question_batches": [["focus"]]
+}

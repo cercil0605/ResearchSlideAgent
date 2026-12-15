@@ -252,6 +252,7 @@ class Metadata(Model):
 
 
 class AuthorRequest(Model):
+    request_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,64}$")
     item: str = Field(min_length=1, max_length=200)
     slide_ids: list[str] = Field(min_length=1, max_length=40)
     reason: str = Field(min_length=1, max_length=500)
@@ -271,6 +272,9 @@ class SlideSpec(Model):
     @model_validator(mode="after")
     def check_order(self):
         ids = {s.slide_id for s in self.slides}
+        request_ids = [r.request_id for r in self.author_requests if r.request_id]
+        if len(request_ids) != len(set(request_ids)):
+            raise ValueError("Author request_ids must be distinct when supplied")
         if any(not set(request.slide_ids) <= ids or len(set(request.slide_ids)) != len(request.slide_ids)
                for request in self.author_requests):
             raise ValueError("Author requests need distinct existing slide IDs")
@@ -375,7 +379,7 @@ class SlideSpec(Model):
 
     def missing_author_requests(self):
         pages = {s.slide_id: s.slide_order for s in self.slides}
-        return [{**request.model_dump(), "pages": [pages[sid] for sid in request.slide_ids]}
+        return [{**request.model_dump(exclude_none=True), "pages": [pages[sid] for sid in request.slide_ids]}
                 for request in self.author_requests if request.status == "missing"]
 
 

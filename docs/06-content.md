@@ -27,6 +27,9 @@ flowchart LR
 
 ## AI に渡すルール
 
+質問と対話の記録は[10](10-authoring-dialogue.md)にあります。意味上の不足を4分類するのはLLMで、サーバーは質問の候補・根拠・内容への影響と、回答の状態・骨組みを保存します。
+通常チャットを入口にし、読解で解決する点や、内容を変えない確認をユーザーへ回さない仕組みです。本人の直接回答をサーバーが認証したという意味ではありません。
+
 `get_authoring_context` が、次の4文書を全文で渡します。1回の返事が Claude Code の MCP 出力上限（約2.5万トークン）を超えないよう、2つの part に分けます（`round_trips.py` の `RULE_PART_TOKENS`）。文書が長すぎるときは `## ` の見出しで区切ります。原本は `plugins/research-slide-agent/skills/research-slides/references/` です。
 
 | 文書 | 中身 |
@@ -130,6 +133,7 @@ flowchart TD
 | `SELF_CITATION_REVIEW` | own_researchで、サーバーの切り抜き記録が元PDFと一致する図に画像向けcitationがある |
 | `SUMMARY_KEY_VISUAL_MISSING` | 研究のまとめに画像・説明図のどちらもない |
 | `TABLE_SOURCE_REVIEW` | primary_source_idのある研究の本編で、ネイティブ表にtable向けcitationがない。元表由来か、独自の比較表かを見直す候補 |
+| `QUANTITY_DROPPED_ON_FIX` | 結果・考察・まとめ以外の本文・表で、前版の数値と単位の表記が現在の本文・表にない |
 | `PLAN_RESULT_REVIEW` | planの結果節、または概要・まとめのresult本文に数値がある。目標値と実測値を人が区別する |
 | `EMPHASIS_OVERUSE` | 本文と表セルを合わせ、emphasis=trueのランが1ページ3か所を超えた |
 
@@ -164,6 +168,8 @@ PDF から切り抜いた図（`crop_pdf_region`）の図題には、論文の�
 意味を変える推測やLLMは使いません。`deterministic=true`は正規化した文字列の不在を示し、主張の消失を確定するものではありません。
 同義語への言い換えなど、文字列が変わる修正でも警告が出るため、新しい掲載先と主張を照合する必要があります。
 初回保存では比較せず、保存を拒否した版は比較元にしません（`store.py`の`save_spec()`、`content_feedback.py`の`dropped_content_warnings()`）。
+`QUANTITY_DROPPED_ON_FIX`は手法・実験等の設定値にも同じ方針を適用します。SI系の単位、割合、人数・回数等の表記を照合し、全半角・大文字小文字・値と単位間の空白を正規化します。
+表の見出しへ単位を分けた場合や単位換算でも候補が出るため、数値の意味の消失を自動確定しません。原文での重要度の判定や、初回草稿で省いた値の検出ではありません。
 
 未入手の素材や著者の確認事項は、設計書の`author_requests`へ保存できます。対象は現在あるslide_idで、item・reasonとstatusを持ちます。
 生成完了時の`output.missing_author_requests`と生成報告には、missingの項目だけが対象ページ番号付きで返ります。確認リストだけのpatchも可能です。

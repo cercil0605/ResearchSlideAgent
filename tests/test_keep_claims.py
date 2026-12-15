@@ -133,6 +133,30 @@ def test_unprotected_section_and_older_schema_do_not_block_saving(store):
     assert not dropped(store.save_spec("alice", project, newer, 1)["authoring_feedback"])
 
 
+@pytest.mark.parametrize("section", ["method", "experiment", "metric"])
+def test_method_and_experiment_quantities_are_checked_without_blocking_save(store, section):
+    project = store.create("alice")["id"]
+    old = example(project, section=section, texts=("設定は12.5 MHzで、測定間隔は4 msとする。",))
+    store.save_spec("alice", project, old, 0)
+    newer = example(project, section=section, texts=("測定間隔は4 msとする。",))
+    newer.spec_version = 2
+    result = store.save_spec("alice", project, newer, 1)
+    warnings = [w for w in result["authoring_feedback"]["warnings"] if w["code"] == "QUANTITY_DROPPED_ON_FIX"]
+    assert len(warnings) == 1 and "12.5 MHz" in warnings[0]["evidence"]
+    assert {"code", "slide_id", "slot", "evidence", "fix_example", "deterministic"} <= warnings[0].keys()
+    assert store.project("alice", project)["version"] == 2
+
+
+def test_quantity_moves_and_typography_do_not_warn_but_units_still_matter():
+    old = example(section="method", texts=("設定は１２．５ MHzとする。",))
+    newer = example(section="experiment", texts=("12.5MHzを使用する。",))
+    feedback = authoring_feedback(TEMPLATE, newer, previous_spec=old.model_dump())
+    assert not any(w["code"] == "QUANTITY_DROPPED_ON_FIX" for w in feedback["warnings"])
+    changed = example(section="method", texts=("設定は12.5 kHzとする。",))
+    feedback = authoring_feedback(TEMPLATE, changed, previous_spec=old.model_dump())
+    assert any(w["code"] == "QUANTITY_DROPPED_ON_FIX" for w in feedback["warnings"])
+
+
 @pytest.mark.parametrize("kind", ["text", "table_rows", "table_height"])
 def test_overflow_feedback_and_generation_prescribe_claim_preserving_order(tmp_path, kind):
     raw = example(texts=("説明文" * 250,)).model_dump()

@@ -22,6 +22,7 @@ from starlette.concurrency import run_in_threadpool
 
 from . import round_trips
 from .auth import current_owner
+from .authoring import AuthoringReview, Mode, OutlinePage, Phase, ReviewDecision, ReviewQuestion
 from .engine import inspect_pptx
 from .files import MAX_FILE, extract
 from .llm_view import template_info  # compact catalog; generation reads the full profile
@@ -243,12 +244,17 @@ def make_mcp(store, settings, auth):
         return Profile(id=owner_of(ctx))
 
     @tool(mcp, annotations=write, meta=meta)
-    def create_project(*, ctx: Context) -> dict[str, Any]:
+    def create_project(authoring_mode: Mode = "autonomous", brief: str = "", *, ctx: Context) -> dict[str, Any]:
         """Create a private project retained for seven days, with a schema 1.3 input example.
         Replace example text with paper evidence; use get_template_info for slots and required section roles.
         """
+        initial = AuthoringReview(mode=authoring_mode, brief=brief)
         project = store.create(owner_of(ctx))
-        return {**project, "input_example": {
+        if initial.mode != "autonomous" or initial.brief:
+            review = store.update_authoring_review(owner_of(ctx), project["id"], 0, mode=initial.mode, brief=initial.brief)
+        else:
+            review = store.authoring_review(owner_of(ctx), project["id"])
+        return {**project, "authoring_review": review, "input_example": {
             "expected_version": 0,
             "spec_header": {"schema_version": "1.3", "presentation_id": project["id"], "template_id": "lab",
                             "purpose_mode": "research", "spec_version": 1,
@@ -271,6 +277,38 @@ def make_mcp(store, settings, auth):
                       "citation.target_idは画像ID、table、diagram、または本文欄名。slide_idを指定しない。"]}}
 
     @tool(mcp, annotations=read, meta=meta)
+    def get_authoring_review(presentation_id: str, review_version: int | None = None,
+                             detail: bool = False, *, ctx: Context) -> dict[str, Any]:
+        """Read durable findings, questions, answers/defaults/deferred items and the page claim/visual outline.
+        Classify gaps as paper, author_decision, material or capability. Read sources/tools first; ask only
+        questions whose answers change content. Normal chat is the portable input route. review_version
+        reads a retained revision; detail includes complete evidence. No user identity/consent is certified.
+        """
+        return store.authoring_review(owner_of(ctx), presentation_id, version=review_version, detail=detail)
+
+    @tool(mcp, annotations=write, meta=meta)
+    def update_authoring_review(
+        presentation_id: str, expected_version: int, mode: Mode | None = None, mode_reason: str | None = None,
+        phase: Phase | None = None,
+        brief: str | None = None, questions: list[ReviewQuestion] | None = None,
+        decisions: list[ReviewDecision] | None = None, outline: list[OutlinePage] | None = None,
+        outline_presented: bool | None = None, asked_question_ids: list[str] | None = None,
+        applied_question_ids: list[str] | None = None, unanswered: bool = False, *, ctx: Context
+    ) -> dict[str, Any]:
+        """Upsert findings/questions by stable question_id and record chat answers separately from defaults.
+        Questions need options, evidence, paper locators and changes explaining their effect on the deck.
+        Record asked_question_ids when showing a batch: first up to 3, autonomous once; later collaborative
+        batches up to 2. Present the outline (page claim and visual) in chat before outline_presented=true.
+        unanswered settles autonomous defaults/defer/omit; collaborative pause questions remain pending.
+        After reflecting answers in the saved spec, applied_question_ids binds them to the changed pages.
+        Answering a material question never marks author_requests received. Uses a separate review version.
+        """
+        return store.update_authoring_review(
+            owner_of(ctx), presentation_id, expected_version, mode=mode, mode_reason=mode_reason, phase=phase, brief=brief,
+            questions=questions, decisions=decisions, outline=outline, outline_presented=outline_presented,
+            asked_question_ids=asked_question_ids, applied_question_ids=applied_question_ids, unanswered=unanswered)
+
+    @tool(mcp, annotations=read, meta=meta)
     def get_project(presentation_id: str, *, ctx: Context) -> dict[str, Any]:
         """Get the current specification, version and uploaded sources."""
         p = store.project(owner_of(ctx), presentation_id)
@@ -288,6 +326,10 @@ def make_mcp(store, settings, auth):
         CONTENT_DROPPED_ON_FIX identifies sentences absent since the previous save, with their original slide_id.
         """
         result = store.save_spec(owner_of(ctx), presentation_id, spec, expected_version)
+        review = store.authoring_review(owner_of(ctx), presentation_id)
+        if review["version"]:
+            result["authoring_review"] = {key: review[key] for key in (
+                "version", "mode", "needs_input", "blocking_question_ids", "next_action")}
         return {**result, "authoring_feedback": compact_feedback(result["authoring_feedback"], detail=detail)}
 
     @tool(mcp, annotations=write, meta=meta)
@@ -305,6 +347,10 @@ def make_mcp(store, settings, auth):
         spec, changed = merge_slides(store.project(owner_of(ctx), presentation_id)["spec"], slides or [],
                                      remove_slide_ids or [], expected_version, author_requests=author_requests)
         result = store.save_spec(owner_of(ctx), presentation_id, spec, expected_version)
+        review = store.authoring_review(owner_of(ctx), presentation_id)
+        if review["version"]:
+            result["authoring_review"] = {key: review[key] for key in (
+                "version", "mode", "needs_input", "blocking_question_ids", "next_action")}
         return {**result, "authoring_feedback": compact_feedback(result["authoring_feedback"], changed, detail)}
 
     if settings.local:
@@ -413,6 +459,10 @@ def make_mcp(store, settings, auth):
                                                                             "locator": "p.1"},
                                              "author": source["author"], "year": source["year"]}
             result["citation_setup"] = setup
+            result["authoring_next_action"] = (
+                "update_authoring_reviewで不足をpaper/author_decision/material/capabilityに分類する。"
+                "原文・ツールで解決できる点は先に調べ、内容を変える著者判断だけ候補・根拠つきでまとめて聞く。"
+                "対話モードは各ページの主張と図の骨組みを通常チャットで示して詰める。")
         return result
 
     @tool(mcp, annotations=write, meta=meta)
@@ -607,7 +657,10 @@ def make_mcp(store, settings, auth):
         path = (store.root / output["pptx"]).with_suffix(".manifest.json")
         if not path.resolve().is_relative_to(store.root.resolve()) or not path.exists():
             raise StateError("GENERATION_REPORT_UNAVAILABLE_FOR_PATCH")
-        return json.loads(path.read_text())
+        report = json.loads(path.read_text())
+        if "authoring_review" in output:
+            report["authoring_review"] = output["authoring_review"]
+        return report
 
     @mcp.resource(RULES_RESOURCE_URI, mime_type="application/json")
     def authoring_rules_resource() -> str:

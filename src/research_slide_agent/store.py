@@ -9,6 +9,16 @@ import time
 import uuid
 from contextlib import contextmanager
 
+from .authoring import (
+    AuthoringReview,
+    OutlinePage,
+    ReviewDecision,
+    ReviewQuestion,
+    generation_review,
+    review_snapshot,
+    review_view,
+    update_review,
+)
 from .config import Settings
 from .files import MAX_TOTAL, validate_file
 from .models import SlideSpec
@@ -38,6 +48,10 @@ class Store:
                 CREATE TABLE IF NOT EXISTS specs(
                     project TEXT NOT NULL REFERENCES projects ON DELETE CASCADE,
                     version INTEGER NOT NULL, digest TEXT NOT NULL, body TEXT NOT NULL, template_sha TEXT,
+                    PRIMARY KEY(project, version));
+                CREATE TABLE IF NOT EXISTS authoring_reviews(
+                    project TEXT NOT NULL REFERENCES projects ON DELETE CASCADE,
+                    version INTEGER NOT NULL, body TEXT NOT NULL,
                     PRIMARY KEY(project, version));
                 -- Retain legacy approval/review tables and patch columns for existing databases.
                 CREATE TABLE IF NOT EXISTS approvals(
@@ -137,6 +151,53 @@ class Store:
             )
         (self.root / project).mkdir(mode=0o700)
         return self.project(owner, project)
+
+    @staticmethod
+    def _authoring_review(con, project, version=None):
+        row = con.execute("SELECT body FROM authoring_reviews WHERE project=? "
+                          + ("ORDER BY version DESC LIMIT 1" if version is None else "AND version=?"),
+                          (project,) if version is None else (project, version)).fetchone()
+        if row:
+            return AuthoringReview.model_validate_json(row["body"])
+        if version not in {None, 0}:
+            raise StateError("REVIEW_VERSION_NOT_FOUND")
+        return AuthoringReview()
+
+    @staticmethod
+    def _write_authoring_review(con, project, review):
+        con.execute("INSERT INTO authoring_reviews VALUES(?,?,?)", (project, review.version, review.model_dump_json()))
+
+    def authoring_review(self, owner, project, *, version=None, detail=False):
+        with self.connect() as con:
+            p = self._project(con, owner, project)
+            review = self._authoring_review(con, project, version)
+            spec = json.loads(p["spec"]) if p["spec"] else None
+            result = review_view(review, spec, detail=detail)
+            requests = {r.get("request_id"): r for r in (spec or {}).get("author_requests", []) if r.get("request_id")}
+            result["linked_material_requests"] = [
+                {"question_id": i.question_id, "request_id": i.author_request_id,
+                 "request_status": requests.get(i.author_request_id, {}).get("status", "not_in_spec"),
+                 "received_source_ids": i.received_source_ids}
+                for i in review.items if i.author_request_id]
+            return result
+
+    def update_authoring_review(self, owner, project, expected_version, **changes):
+        for field, model in (("questions", ReviewQuestion), ("decisions", ReviewDecision), ("outline", OutlinePage)):
+            if changes.get(field) is not None:
+                changes[field] = [model.model_validate(item) for item in changes[field]]
+        with self.connect() as con:
+            p = self._project(con, owner, project)
+            previous = self._authoring_review(con, project)
+            if expected_version != previous.version:
+                raise StateError("REVIEW_VERSION_CONFLICT: read get_authoring_review before updating")
+            review = update_review(previous, json.loads(p["spec"]) if p["spec"] else None, **changes)
+            sources = {row["id"] for row in con.execute("SELECT id FROM files WHERE project=?", (project,))}
+            referenced = {ref.source_id for i in [*review.items, *review.outline] for ref in i.source_references}
+            referenced |= {sid for i in review.items for sid in i.received_source_ids}
+            if not referenced <= sources:
+                raise StateError("REVIEW_SOURCE_NOT_FOUND: use this project's registered source_id")
+            self._write_authoring_review(con, project, review)
+        return self.authoring_review(owner, project)
 
     def save_spec(self, owner, project, spec: SlideSpec, expected_version: int):
         if spec.presentation_id != project or spec.template_id != "lab":
@@ -363,6 +424,15 @@ class Store:
                     "spec": json.loads(p["spec"]),
                     "template_sha256": hashlib.sha256(self.settings.template.read_bytes()).hexdigest(),
                 }
+                review = self._authoring_review(con, project)
+                if review.version:
+                    previous = review.model_dump_json()
+                    review = generation_review(review, payload["spec"])
+                    if review.model_dump_json() != previous:
+                        review.version += 1
+                        self._write_authoring_review(con, project, review)
+                    payload["authoring_review"] = review_snapshot(review, payload["spec"])
+                    digest = hashlib.sha256((digest + ":review:" + review.digest()).encode()).hexdigest()
             prior = con.execute(
                 "SELECT * FROM jobs WHERE project=? AND digest=?", (project, digest)
             ).fetchone()
@@ -435,9 +505,16 @@ class Store:
             row = con.execute("SELECT * FROM jobs WHERE id=? AND owner=?", (job, owner)).fetchone()
             if not row:
                 raise StateError("JOB_NOT_FOUND")
-            self._project(con, owner, row["project"])
+            project = self._project(con, owner, row["project"])
             if row["state"] != "failed" or row["attempts"] >= 3:
                 raise StateError("RETRY_LIMIT_OR_NOT_FAILED")
+            payload = json.loads(row["payload"])
+            if payload["kind"] == "generate":
+                review = self._authoring_review(con, row["project"])
+                if review.version:
+                    generation_review(review.model_copy(deep=True), json.loads(project["spec"]))
+                    if payload.get("authoring_review", {}).get("digest") != review.digest():
+                        raise StateError("REVIEW_CHANGED_REENQUEUE: enqueue the current specification and review")
             if con.execute(
                 "SELECT 1 FROM jobs WHERE owner=? AND state IN ('queued','running','validating')", (owner,)
             ).fetchone():

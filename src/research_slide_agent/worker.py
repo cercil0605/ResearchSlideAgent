@@ -62,6 +62,8 @@ def process_one(store, settings):
             }
             if payload["kind"] == "generate":
                 output["missing_author_requests"] = spec.missing_author_requests()
+                if "authoring_review" in payload:
+                    output["authoring_review"] = payload["authoring_review"]
             store.finish(job["id"], job["lease_token"], "completed", output=output)
     except (LayoutError, StateError, ValueError) as exc:
         code = "LAYOUT_REQUIRES_USER_CHANGE" if isinstance(exc, LayoutError) else "INVALID_JOB_STATE"

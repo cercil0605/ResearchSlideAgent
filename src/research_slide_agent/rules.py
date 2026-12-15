@@ -11,11 +11,11 @@ from typing import Any
 
 RULES_RESOURCE_URI = "research-slides://authoring-context"
 SERVER_INSTRUCTIONS = (
-    "Read get_authoring_context fully once; reuse rules already in context. Then get_template_info. Read papers "
-    "fully with read_paper; crop figures with crop_pdf_region(figure=...). Map required content to "
-    "schema 1.3 body slots; preserve comparisons, conditions and conclusions; ground claims in the paper; "
-    "never truncate. Save once, then send changes with patch_slides. enqueue_generation waits and returns "
-    "page overviews: fix readability before delivery. Autonomous unless discussion is requested."
+    "Read all get_authoring_context parts once, then get_template_info and read_paper. "
+    "Use update_authoring_review to classify gaps, batch content-changing questions with options/evidence, "
+    "and record answers/defaults/deferred items. Collaborative: show page claims and visuals before drafting. "
+    "Ground claims in sources; preserve comparisons and caveats; never truncate. "
+    "Save once, patch_slides thereafter; inspect enqueue_generation's page overviews before delivery."
 )
 
 DOCUMENTS = (

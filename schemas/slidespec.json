@@ -3,6 +3,19 @@
     "AuthorRequest": {
       "additionalProperties": false,
       "properties": {
+        "request_id": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Request Id"
+        },
         "item": {
           "maxLength": 200,
           "minLength": 1,

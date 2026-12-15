@@ -32,6 +32,7 @@ flowchart TD
 | `get_authoring_context` | `rules.py` の `authoring_context()` を `round_trips.py` の `authoring_context_part()` が part に分け、次の取得先を示す`reading_instruction`を付ける |
 | `get_template_info` | `llm_view.py` の `template_info()` → `engine.py` の `template_info()` → `prototypes.py` の `capacity_catalog()`（配置ごとの容量、表の行数） |
 | `create_project` / `get_project` | `store.py` の `create()` / `project()`。`server.py`が初回の入力例を付ける |
+| `get_authoring_review` / `update_authoring_review` | `authoring.py`の分類・質問・判断・骨組みのモデル、`store.py`の版付き保存。通常チャットでの回答をLLMが転記する |
 | `register_local_file` | `server.py` の `read_local_file()` → `store.py` の `register()` → `files.py` の `validate_file()` |
 | `register_chatgpt_file` | `server.py` の `download_attachment()` → `store.py` の `register()` |
 | `create_upload` | `auth.py` の `sign()`、受け口は `app.py` の `upload()` |
@@ -89,6 +90,10 @@ PDF本文は`paper.py`の`inventory()`から取得し、読めない場合は刺
 素材の確認リストは`models.py`の`AuthorRequest`です。`SlideSpec.missing_author_requests()`が未入手だけを選び、その版のページ番号を付けます。
 `worker.py`の`process_one()`が生成完了のoutputへ、`prototypes.py`の`generate_prototypes()`が生成報告へ同じ一覧を入れます。
 `round_trips.py`の`merge_slides()`は確認リストだけの差し替えも受け付けます。
+`AuthorRequest.request_id`を質問のauthor_request_idと関連付けられます。回答だけで素材を入手済みへ変える処理はありません。
+`Store.enqueue()`は対話の重要な回答待ちを既存ジョブの再利用より前に検査し、使用するレビュー版をpayloadへ固定します。
+`worker.py`はその版をoutputへ引き継ぎ、`server.py`の`get_generation_report()`は同じスナップショットを返します。
+対象ページの内容ダイジェストで回答のstale候補を検出します。ページ番号の移動や別ページの変更は対象のダイジェストを変えません。
 `store.py`の自作画像のattribution検査は、引用先が登録画像自身で、PDF切り抜きでないことを確かめます。
 
 表の4・5列は`prototypes.py`の`table_column_widths()`で文字量を基に幅を配分し、`table_row_heights()`と`max_table_rows()`で最小行高と行数を計算します。

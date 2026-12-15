@@ -30,6 +30,13 @@ flowchart TD
 | `FIGURE_REGION_UNKNOWN` | 図の範囲を推定できない（表、文字だけのアルゴリズムなど） | `render_pdf_page` で見て page と region を渡す。表は `table_spec` で作る |
 | `PART_INVALID` | `read_paper` か `get_authoring_context` の part が範囲外 | 1 から返事の `parts` までを読む |
 | **設計書** | | |
+| `NEEDS_INPUT` | 対話で返事を待つ重要な質問が未回答、または対象ページが変わった | get_authoring_reviewで対象を読み、回答・明示的な保留/省略を記録する。合意した変更の反映後はapplied_question_idsで結ぶ。保存や過去成果物の閲覧はできる |
+| `REVIEW_VERSION_CONFLICT` / `REVIEW_VERSION_NOT_FOUND` | レビューの版が古い、または指定版がない | get_authoring_reviewでレビューの版を確認。設計書の版とは別 |
+| `REVIEW_SOURCE_NOT_FOUND` | 根拠や受領資料が別プロジェクトか未登録 | この作業場所へ登録したsource_idを使う |
+| `REVIEW_DUPLICATE_TOPIC` / `REVIEW_QUESTION_LIMIT` | 同じ論点を別IDで聞く、または質問数を超える | 同じquestion_idを再利用。初回3問、後の対話は2問まで。資料の所在確認も初回の数に含める |
+| `REVIEW_DEFAULT_NOT_ALLOWED` / `REVIEW_DEFER_REASON_REQUIRED` / `REVIEW_MODE_REASON_REQUIRED` | 対話の回答待ちを既定値等へ無言で変更した | ユーザーの回答・保留判断・モード変更の指定を記録する |
+| `REVIEW_APPLY_INVALID` / `REVIEW_QUESTION_NOT_FOUND` / `REVIEW_OUTLINE_REQUIRED` | 未保存の設計書や未記録の質問を参照した | 質問・骨組み・回答を記録し、設計書を保存してから対応を結ぶ |
+| `REVIEW_CHANGED_REENQUEUE` | 失敗ジョブ作成時と現在の回答版が違う | 現在の設計書とレビューでenqueueし直す。古い成果物に新しい回答を反映済みとしない |
 | `Sourced visual requires a citation` / `Slide source references require citations` | 表・説明図・本文の引用がない | 元PDFの著者・年を登録し、table・diagram・本文欄名をtarget_idにする。自己研究の画像向け省略を他の対象へ広げない |
 | `Citations require verified author/year` | 引用の著者・年が未指定 | 原文で確認して`set_source_metadata`で登録する。PDFの内容を筆者作成・筆者提供として扱わない |
 | `Citation target does not exist` | 引用の対象IDが違う | 画像はimage_referencesのid、表はtable、説明図はdiagram、本文は欄名。slide_idを使わない |
@@ -65,7 +72,7 @@ flowchart TD
 
 保存を止めない内容指摘（`THESIS_THREAD_REVIEW`、`UNEXPECTED_RESULT_DROPPED`、`METHOD_EXAMPLE_MISSING`、
 `STIMULUS_MISSING`、`COVER_NAME_ORDER`、`AFFILIATION_ABBREVIATED`、`CITATION_FORMAT`、
-`SELF_CITATION_REVIEW`、`SUMMARY_KEY_VISUAL_MISSING`、`TABLE_SOURCE_REVIEW`、`PLAN_RESULT_REVIEW`、`EMPHASIS_OVERUSE`、`CONTENT_DROPPED_ON_FIX`）の意味は[06](06-content.md)にあります。
+`SELF_CITATION_REVIEW`、`SUMMARY_KEY_VISUAL_MISSING`、`TABLE_SOURCE_REVIEW`、`PLAN_RESULT_REVIEW`、`EMPHASIS_OVERUSE`、`CONTENT_DROPPED_ON_FIX`、`QUANTITY_DROPPED_ON_FIX`）の意味は[06](06-content.md)にあります。
 `slide_id`と`slot`で場所を確認し、`evidence`と`fix_example`を見て本文・対応付けを直してください。
 `deterministic=false`は見直す候補です。元論文を確認し、指摘を消すためだけに事実を追加しないでください。
 `CONTENT_DROPPED_ON_FIX`の`slide_id`は修正前の掲載先です。削除したページの場合もあります。

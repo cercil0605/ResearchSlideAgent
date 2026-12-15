@@ -19,14 +19,18 @@ _STIMULUS = re.compile(r"問い|指示|質問項目|刺激|教示|プロンプ�
                        re.IGNORECASE)
 _ABBREVIATION = re.compile(r"[^\s　、,;；]*高専|\b(?:Univ|Inst|Dept)\.", re.IGNORECASE)
 CROSS_PAGE_WARNINGS = {"THESIS_THREAD_REVIEW", "UNEXPECTED_RESULT_DROPPED", "METHOD_EXAMPLE_MISSING",
-                       "STIMULUS_MISSING", "CONTENT_DROPPED_ON_FIX"}
+                       "STIMULUS_MISSING", "CONTENT_DROPPED_ON_FIX", "QUANTITY_DROPPED_ON_FIX"}
+_QUANTITY = re.compile(
+    r"(?<![\d.])[-+]?\d+(?:\.\d+)?(?:e[-+]?\d+)?\s*"
+    r"(?:%|[fpnumkgtcμ]?(?:hz|s|m|g|v|a|w|pa|mol|l)|db|rpm|bit|byte|px|人|件|回|個|台|点|枚|秒|分|時間|倍)"
+    r"(?:/[a-zμ]+(?:\^?[-+]?\d+)?)?(?![a-z])")
 
 OVERFLOW_GUIDANCE = (
     "1. スライドを分ける（結果・考察なら2枚に分ける）。"
     "2. 図や表を読める範囲で縮める・並べ替える。"
     "3. 意味を変えずに言い回しを短くする。"
     "結果の条件ごとの差、否定的・予想外の結果、限界、今後の課題、研究の軸の文を削ったり、"
-    "「改善した」などに丸めたりしてはいけない。"
+    "「改善した」などに丸めたりしてはいけない。手法・実験の数値と単位も保持する。"
 )
 
 
@@ -60,12 +64,15 @@ def dropped_content_warnings(previous, spec, entries):
     """Report absent sentences, not semantic loss; the previous saved JSON may use an older schema."""
     if not previous:
         return []
-    current = "\n".join(text for slide in spec.slides for text in _body(slide, entries).values())
-    current = _normalized_content(current)
+    current_text = "\n".join(text for slide in spec.slides for text in _body(slide, entries).values())
+    current = _normalized_content(current_text)
+    quantities = {_normalized_content(m.group()) for m in _QUANTITY.finditer(
+        unicodedata.normalize("NFKC", current_text).casefold())}
     warnings = []
     for slide in sorted(previous["slides"], key=lambda s: s["slide_order"]):
-        if slide["section"] not in {"results", "discussion", "summary"}:
+        if slide["section"] == "cover":
             continue
+        protected = slide["section"] in {"results", "discussion", "summary"}
         entry = entries.get(slide.get("prototype_id"), {})
         excluded = {"図題", entry.get("figure", {}).get("label")}
         slots = {s["name"] for s in entry.get("slots", []) if s["kind"] == "content"} - excluded
@@ -80,11 +87,20 @@ def dropped_content_warnings(previous, spec, entries):
         for slot, text in texts:
             for sentence in re.split(r"(?<=[。！？])|(?<=[.!?])\s+|\n", text):
                 normalized = _normalized_content(sentence)
-                if normalized and normalized not in current:
+                if protected and normalized and normalized not in current:
                     warnings.append({"code": "CONTENT_DROPPED_ON_FIX", "slide_id": slide["slide_id"],
                                      "slot": slot, "evidence": sentence.strip(), "deterministic": True,
                                      "fix_example": "直前の版の文が本文・表に見つかりません。移動・言い換え先を確認し、"
                                                     "失われた主張は戻してください。" + OVERFLOW_GUIDANCE})
+                elif not protected:
+                    lost = {_normalized_content(m.group()) for m in _QUANTITY.finditer(
+                        unicodedata.normalize("NFKC", sentence).casefold())} - quantities
+                    if lost:
+                        warnings.append({"code": "QUANTITY_DROPPED_ON_FIX", "slide_id": slide["slide_id"],
+                                         "slot": slot, "evidence": sentence.strip(), "deterministic": True,
+                                         "fix_example": "直前の版の数値・単位の表記が本文・表に見つかりません。"
+                                         "移動先、単位を表見出しへ分けた場合や換算も確認し、落ちた条件は戻してください。"
+                                         + OVERFLOW_GUIDANCE})
     return warnings
 
 
